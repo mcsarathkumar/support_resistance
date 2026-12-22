@@ -1,5 +1,7 @@
 # Evaluation log (real NSE daily data, 2022-2026)
 
+> The Python scripts used for these experiments (`tools/`) were removed from the repo on request; the method and results below are self-contained. Script names mentioned in the text refer to those removed files.
+
 Loop: `tools/plot_levels.py out.html SYM1,SYM2 1day` -> serve the html locally -> inspect in Chrome -> blunt critique -> fix -> repeat.
 
 | Round | Critique | Fix |
