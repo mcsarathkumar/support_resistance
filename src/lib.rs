@@ -7,16 +7,18 @@ pub mod structure;
 
 #[cfg(feature = "python")]
 mod py {
-    use super::core::{find_levels as run, Config};
+    use super::core::{find_levels_ohlc as run, Config};
     use numpy::{IntoPyArray, PyReadonlyArray1};
     use pyo3::exceptions::PyValueError;
     use pyo3::prelude::*;
     use pyo3::types::PyDict;
 
-    /// find_levels(high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=5.0, min_span=50, zone_touches=3, min_touches=3, max_levels=3, log=False, alpha=0.05, nsim=200, seed=0, lookback=500, touch_tol=0.25, touch_gap=10, max_slope=0.1, spread=0.6)
+    /// find_levels(high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=5.0, min_span=50, zone_touches=3, min_touches=3, max_levels=3, log=False, alpha=0.05, nsim=200, seed=0, lookback=500, touch_tol=0.25, touch_gap=10, max_slope=0.1, spread=0.6, open=None, follow=3, window=10, sweep_atr=0.5, structure=False, timeframe=None)
+    /// open: optional bar opens (else each bar is assumed to open at the previous close; only wick/body measures use it).
+    /// timeframe: label echoed on every zone. structure=True adds HL/LH/BOS zones. Zone extras: defends, source, wick, rejection, core_lo/hi, last_tested, reversal, reversal_bar, status, class, id; top-level "sweeps" {zone index, bar} lists pokes-and-closes-back.
     /// -> {"zones": {column: ndarray}, "lines": {column: ndarray}}
     #[pyfunction]
-    #[pyo3(signature = (high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=5.0, min_span=50, zone_touches=3, min_touches=3, max_levels=3, log=false, alpha=0.05, nsim=200, seed=0, lookback=500, touch_tol=0.25, touch_gap=10, max_slope=0.1, spread=0.6))]
+    #[pyo3(signature = (high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=5.0, min_span=50, zone_touches=3, min_touches=3, max_levels=3, log=false, alpha=0.05, nsim=200, seed=0, lookback=500, touch_tol=0.25, touch_gap=10, max_slope=0.1, spread=0.6, open=None, follow=3, window=10, sweep_atr=0.5, structure=false, timeframe=None))]
     #[allow(clippy::too_many_arguments)]
     fn find_levels<'py>(
         py: Python<'py>,
@@ -42,9 +44,20 @@ mod py {
         touch_gap: usize,
         max_slope: f64,
         spread: f64,
+        open: Option<PyReadonlyArray1<'py, f64>>,
+        follow: usize,
+        window: usize,
+        sweep_atr: f64,
+        structure: bool,
+        timeframe: Option<String>,
     ) -> PyResult<Bound<'py, PyDict>> {
-        let cfg = Config { k, atr_n, tol, zone_width, max_age, max_dist, min_span, zone_touches, min_touches, max_levels, log, alpha, nsim, seed, lookback, touch_tol, touch_gap, max_slope, spread, ..Config::default() };
-        let r = run(high.as_slice()?, low.as_slice()?, close.as_slice()?, &cfg).map_err(PyValueError::new_err)?;
+        let cfg = Config { follow, window, sweep_atr, structure, k, atr_n, tol, zone_width, max_age, max_dist, min_span, zone_touches, min_touches, max_levels, log, alpha, nsim, seed, lookback, touch_tol, touch_gap, max_slope, spread, ..Config::default() };
+        let c = close.as_slice()?;
+        let o: Vec<f64> = match &open {
+            Some(v) => v.as_slice()?.to_vec(),
+            None => (0..c.len()).map(|i| if i == 0 { c[0] } else { c[i - 1] }).collect(),
+        };
+        let r = run(&o, high.as_slice()?, low.as_slice()?, c, &cfg).map_err(PyValueError::new_err)?;
 
         let z = PyDict::new(py);
         z.set_item("lo", r.zones.iter().map(|v| v.lo).collect::<Vec<_>>().into_pyarray(py))?;
@@ -56,6 +69,26 @@ mod py {
         z.set_item("broken", r.zones.iter().map(|v| v.broken).collect::<Vec<_>>().into_pyarray(py))?;
         z.set_item("first", r.zones.iter().map(|v| v.first as u64).collect::<Vec<_>>().into_pyarray(py))?;
         z.set_item("last", r.zones.iter().map(|v| v.last as u64).collect::<Vec<_>>().into_pyarray(py))?;
+
+        let f = |g: fn(&super::core::Zone) -> f64| r.zones.iter().map(g).collect::<Vec<_>>().into_pyarray(py);
+        z.set_item("defends", r.zones.iter().map(|v| v.defends).collect::<Vec<_>>().into_pyarray(py))?;
+        z.set_item("source", r.zones.iter().map(|v| v.source.clone()).collect::<Vec<_>>())?;
+        z.set_item("wick", f(|v| v.wick))?;
+        z.set_item("rejection", f(|v| v.rejection))?;
+        z.set_item("scored", r.zones.iter().map(|v| v.scored as u64).collect::<Vec<_>>().into_pyarray(py))?;
+        z.set_item("core_lo", f(|v| v.core_lo))?;
+        z.set_item("core_hi", f(|v| v.core_hi))?;
+        z.set_item("last_tested", r.zones.iter().map(|v| v.last_tested as u64).collect::<Vec<_>>().into_pyarray(py))?;
+        z.set_item("reversal", r.zones.iter().map(|v| format!("{:?}", v.reversal)).collect::<Vec<_>>())?;
+        z.set_item("reversal_bar", r.zones.iter().map(|v| v.reversal_bar.map_or(-1, |b| b as i64)).collect::<Vec<_>>().into_pyarray(py))?;
+        z.set_item("status", r.zones.iter().map(|v| v.status()).collect::<Vec<_>>())?;
+        z.set_item("class", r.zones.iter().map(|v| v.class()).collect::<Vec<_>>())?;
+        z.set_item("id", r.zones.iter().map(|v| format!("{}:{}:{}:{:.4}", v.source, v.defends, v.first, v.lo)).collect::<Vec<_>>())?;
+        z.set_item("timeframe", r.zones.iter().map(|_| timeframe.clone()).collect::<Vec<_>>())?;
+        let sw: Vec<(u64, u64)> = r.zones.iter().enumerate().flat_map(|(i, v)| v.sweeps.iter().map(move |&b| (i as u64, b as u64))).collect();
+        let sd = PyDict::new(py);
+        sd.set_item("zone", sw.iter().map(|v| v.0).collect::<Vec<_>>().into_pyarray(py))?;
+        sd.set_item("bar", sw.iter().map(|v| v.1).collect::<Vec<_>>().into_pyarray(py))?;
 
         let l = PyDict::new(py);
         l.set_item("kind", r.lines.iter().map(|v| v.kind).collect::<Vec<_>>().into_pyarray(py))?;
@@ -71,6 +104,7 @@ mod py {
         let out = PyDict::new(py);
         out.set_item("zones", z)?;
         out.set_item("lines", l)?;
+        out.set_item("sweeps", sd)?;
         Ok(out)
     }
 
@@ -167,11 +201,44 @@ mod py {
         Ok(out)
     }
 
+    /// find_reference_levels(open, high, low, close, volume, day, week=None, month=None, or_bars=3, round_step=0.0)
+    /// day/week/month: int64 period ids per bar (e.g. YYYYMMDD), non-decreasing. Previous-period levels use only earlier periods.
+    /// -> {"kind": list (PDH PDL PDC PWH PWL PMH PML OPEN ORH ORL GAP ROUND), "lo","hi" arrays, "start","end" bars (inclusive), "vwap": per-bar session VWAP}
+    #[pyfunction]
+    #[pyo3(signature = (open, high, low, close, volume, day, week=None, month=None, or_bars=3, round_step=0.0))]
+    #[allow(clippy::too_many_arguments)]
+    fn find_reference_levels<'py>(
+        py: Python<'py>,
+        open: PyReadonlyArray1<'py, f64>,
+        high: PyReadonlyArray1<'py, f64>,
+        low: PyReadonlyArray1<'py, f64>,
+        close: PyReadonlyArray1<'py, f64>,
+        volume: PyReadonlyArray1<'py, f64>,
+        day: PyReadonlyArray1<'py, i64>,
+        week: Option<PyReadonlyArray1<'py, i64>>,
+        month: Option<PyReadonlyArray1<'py, i64>>,
+        or_bars: usize,
+        round_step: f64,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        use crate::session::{reference_levels, vwap, RefCfg};
+        let (w, m) = (week.as_ref().map(|v| v.as_slice()).transpose()?, month.as_ref().map(|v| v.as_slice()).transpose()?);
+        let r = reference_levels(open.as_slice()?, high.as_slice()?, low.as_slice()?, close.as_slice()?, day.as_slice()?, w, m, &RefCfg { or_bars, round_step }).map_err(PyValueError::new_err)?;
+        let out = PyDict::new(py);
+        out.set_item("kind", r.iter().map(|v| v.kind).collect::<Vec<_>>())?;
+        out.set_item("lo", r.iter().map(|v| v.lo).collect::<Vec<_>>().into_pyarray(py))?;
+        out.set_item("hi", r.iter().map(|v| v.hi).collect::<Vec<_>>().into_pyarray(py))?;
+        out.set_item("start", r.iter().map(|v| v.start as u64).collect::<Vec<_>>().into_pyarray(py))?;
+        out.set_item("end", r.iter().map(|v| v.end as u64).collect::<Vec<_>>().into_pyarray(py))?;
+        out.set_item("vwap", vwap(high.as_slice()?, low.as_slice()?, close.as_slice()?, volume.as_slice()?, day.as_slice()?).map_err(PyValueError::new_err)?.into_pyarray(py))?;
+        Ok(out)
+    }
+
     #[pymodule]
     fn support_resistance(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_function(wrap_pyfunction!(find_levels, m)?)?;
         m.add_function(wrap_pyfunction!(find_modes, m)?)?;
         m.add_function(wrap_pyfunction!(find_ranges, m)?)?;
+        m.add_function(wrap_pyfunction!(find_reference_levels, m)?)?;
         m.add_function(wrap_pyfunction!(find_structure, m)?)
     }
 }

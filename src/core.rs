@@ -48,11 +48,13 @@ pub struct Config {
     pub window: usize,
     /// A sweep pokes through a zone by this many ATRs and closes back.
     pub sweep_atr: f64,
+    /// Also emit zones from confirmed HL/LH swings and broken (BOS) levels, merged into overlapping pivot zones.
+    pub structure: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { k: 3, atr_n: 14, tol: 0.5, zone_width: 1.0, max_age: 250, max_dist: 5.0, min_span: 50, zone_touches: 3, min_touches: 3, max_levels: 3, log: false, touch_tol: 0.25, touch_gap: 10, max_slope: 0.1, spread: 0.6, alpha: 0.05, nsim: 200, seed: 0, lookback: 500, follow: 3, window: 10, sweep_atr: 0.5 }
+        Config { k: 3, atr_n: 14, tol: 0.5, zone_width: 1.0, max_age: 250, max_dist: 5.0, min_span: 50, zone_touches: 3, min_touches: 3, max_levels: 3, log: false, touch_tol: 0.25, touch_gap: 10, max_slope: 0.1, spread: 0.6, alpha: 0.05, nsim: 200, seed: 0, lookback: 500, follow: 3, window: 10, sweep_atr: 0.5, structure: false }
     }
 }
 
@@ -292,6 +294,53 @@ fn zones(o: &[f64], h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> Vec<Zone> 
     kept
 }
 
+/// Zones from market structure: each confirmed HL (support) and LH (resistance), and each level a close broke
+/// (BOS/CHoCH: the broken swing, now a flip candidate). One-touch levels, so `p` is 1.0 (untested, descriptive).
+fn structure_zones(o: &[f64], h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> Vec<Zone> {
+    use crate::structure::{dynamics, structure, Label, StructCfg};
+    let n = c.len();
+    let (sc, a) = (StructCfg { atr_n: cfg.atr_n, ..StructCfg::default() }, atr(h, l, c, cfg.atr_n));
+    let (Ok(sw), Ok(dy)) = (structure(h, l, c, &sc), dynamics(h, l, c, &sc)) else { return vec![] };
+    let prm = Params { follow: cfg.follow, window: cfg.window, sweep_atr: cfg.sweep_atr, tol: cfg.tol };
+    let last_close = c[n - 1];
+    let mk = |bar: usize, price: f64, support: bool, end: Option<usize>, source: &str| {
+        let pad = 0.25 * a[bar];
+        let (lo, hi) = (price - pad, price + pad);
+        let brk = end.or_else(|| (bar..n).find(|&x| if support { c[x] < lo - cfg.tol * a[x] } else { c[x] > hi + cfg.tol * a[x] }));
+        let e = brk.unwrap_or(n - 1);
+        let r = react(lo, hi, support, &[bar], e, brk.is_some(), o, h, l, c, &a, &prm);
+        Zone { lo, hi, kind: if hi < last_close { -1 } else if lo > last_close { 1 } else { 0 }, touches: 1, p: 1.0, first: bar, last: bar, end: e, broken: brk.is_some(),
+            defends: if support { -1 } else { 1 }, source: source.into(), wick: r.wick, rejection: r.rejection, scored: r.scored, core_lo: r.core_lo, core_hi: r.core_hi,
+            sweeps: r.sweeps, last_tested: r.last_tested, reversal: r.reversal, reversal_bar: r.reversal_bar }
+    };
+    let mut out = vec![];
+    for s in &sw {
+        match (s.label, s.high) {
+            (Label::HL, false) => out.push(mk(s.bar, s.price, true, None, "HL")),
+            (Label::LH, true) => out.push(mk(s.bar, s.price, false, None, "LH")),
+            _ => {}
+        }
+    }
+    for e in &dy.events {
+        // the swing the close broke: latest confirmed swing of that side at this price, known before the event
+        if let Some(s) = sw.iter().rev().find(|s| s.high == e.up && s.price == e.level && s.confirm <= e.bar) {
+            out.push(mk(s.bar, e.level, !e.up, Some(e.bar), "BOS"));
+        }
+    }
+    out
+}
+
+/// Fold structure zones into pivot zones: an overlapping (price and time) pair becomes one zone with both sources.
+fn merge_structure(mut zs: Vec<Zone>, st: Vec<Zone>) -> Vec<Zone> {
+    for s in st {
+        match zs.iter_mut().find(|z| z.defends == s.defends && s.lo < z.hi && z.lo < s.hi && s.first <= z.end && z.first <= s.end) {
+            Some(z) => if !z.source.split('+').any(|t| t == s.source) { z.source = format!("{}+{}", z.source, s.source) },
+            None => zs.push(s),
+        }
+    }
+    zs
+}
+
 struct Cand {
     /// Indices into the side's pivots: independent touches, oldest first.
     t: Vec<usize>,
@@ -478,6 +527,9 @@ pub fn find_levels_ohlc(o: &[f64], h: &[f64], l: &[f64], c: &[f64], cfg: &Config
         return Ok(Levels::default());
     }
     let mut zones = zones(o, h, l, c, cfg);
+    if cfg.structure {
+        zones = merge_structure(zones, structure_zones(o, h, l, c, cfg));
+    }
     let mut lines = lines(h, l, c, cfg);
     for z in &mut zones {
         z.first += w;
@@ -524,6 +576,20 @@ mod tests {
         assert_eq!((z.defends, z.status(), z.class()), (1, "Active", "Heavily tested"));
         assert!(z.scored >= 4 && z.rejection > 0.0, "{z:?}");
         assert!(z.core_lo <= z.core_hi && z.last_tested >= z.last);
+    }
+
+    #[test]
+    fn structure_zones_are_tagged_causal_and_merge_with_pivot_zones() {
+        let (h, l, c) = wave(300, 0.2, 1.0);
+        let base = Config { nsim: 50, ..Config::default() };
+        let plain = find_levels(&h, &l, &c, &base).unwrap();
+        let with = find_levels(&h, &l, &c, &Config { structure: true, ..base.clone() }).unwrap();
+        assert!(with.zones.len() > plain.zones.len());
+        assert!(with.zones.iter().any(|z| z.source == "HL" || z.source == "LH"), "{:?}", with.zones.iter().map(|z| &z.source).collect::<Vec<_>>());
+        assert!(with.zones.iter().all(|z| z.first <= z.end && z.end < 300));
+        // a structure zone found on a prefix never ends beyond that prefix
+        let pre = find_levels(&h[..200], &l[..200], &c[..200], &Config { structure: true, ..base }).unwrap();
+        assert!(pre.zones.iter().all(|z| z.end < 200 && z.last_tested < 200));
     }
 
     #[test]

@@ -27,3 +27,14 @@ def test_bad_input_raises():
     import pytest
     with pytest.raises(ValueError):
         sr.find_levels(np.array([1.0]), np.array([2.0]), np.array([1.0]))
+
+
+def test_zone_reaction_fields_and_reference_levels():
+    df = frame()
+    c = df.close.to_numpy()
+    z = pd.DataFrame(sr.find_levels(df.high.to_numpy(), df.low.to_numpy(), c, structure=True, timeframe="5m")["zones"])
+    assert {"rejection", "core_lo", "status", "class", "source", "reversal"} <= set(z.columns)
+    assert (z.timeframe == "5m").all()
+    day = (np.arange(len(c)) // 50).astype("int64")
+    r = sr.find_reference_levels(c, df.high.to_numpy(), df.low.to_numpy(), c, np.ones(len(c)), day)
+    assert "PDH" in r["kind"] and len(r["vwap"]) == len(c)
