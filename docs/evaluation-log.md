@@ -159,3 +159,25 @@ Walk-forward: every 25 bars from bar 300, run `find_levels` on the prefix only (
 | p low / high | 307 / 304 | 34% / 38% | [29,39] / [32,43] |
 
 Permutation test, rejection top half minus bottom half: +3.4 points, p = 0.39. **No predictive value found for rejection, wick share, touch count or p.** More touches did slightly worse, which agrees with the doc's warning that heavy testing is not strength. Events overlap in time and symbol, so the intervals are optimistic. Role-reversal (flip) outcomes were not evaluated: too few events in daily data to say anything; they are descriptive.
+
+# Round 9: window length on the 50 Nifty constituents (scratch `nifty_window.py`)
+
+Each symbol's last bars per timeframe (daily, 60m, 15m, 5m, 1m); windows of different length ending at 3 points per symbol; default `find_levels` (p <= 0.05 gate, nsim 100). Each real window is compared with 2 shuffled copies (same bar returns and shapes, order destroyed). n = 150 real / 300 shuffled windows per cell, so one standard error of the excess is about 2 points; end points overlap, so independence is optimistic. An independent JavaScript recomputation in Chrome from the raw CSV reproduced every cell.
+
+Share of windows with at least one significant zone (real / shuffled, excess in points, z):
+
+| Timeframe | Window (bars): real / shuffled |
+|---|---|
+| 1d | 60: 2.7/1.7; 120: 2.7/4.0; 200: 2.0/3.7; 250: 2.0/4.7; 300: 1.3/2.7; 500: 2.7/2.3 (no excess anywhere) |
+| 60m | 60: 3.3/2.0; 125: 6.0/2.3; **200: 6.7/2.3 (+4.3, z 2.0)**; 250: 8.0/5.0; 300: 3.3/3.0; 500: 2.7/1.3 |
+| 15m | 100: 3.3/3.0; 150: 2.7/3.0; 250: 3.3/2.0; 300: 4.0/2.0; 500: 2.7/4.7 (no excess anywhere) |
+| 5m | 100: 1.3/2.3; 200: 6.7/5.7; **375: 11.3/4.7 (+6.7, z 2.3)**; 500: 7.3/3.7; **750: 7.3/1.7 (+5.7, z 2.5)** |
+| 1m | **200: 8.7/3.7 (+5.0, z 2.0)**; **375: 11.3/3.3 (+8.0, z 2.9)**; 750: 3.3/1.7; 1125: 2.7/1.0; 1500: 3.3/1.3 |
+
+Trendlines (significant line in a window) show the same picture, weaker: real 5-7% vs shuffled 3% for 60m 125-300 and daily 300, nothing elsewhere.
+
+Findings
+- **False positives are calibrated:** shuffled copies gave 1-6% significant zones and 0.3-4.7% lines at every window, so p-values do not inflate with window length.
+- **Daily and 15m: no detectable structure beyond chance at any window.** Window length cannot be tuned there; 60 bars is simply too short for power (synthetic test), 250 is the floor, but nothing on real data favours any length.
+- **Intraday fine timeframes carry the only signal:** 1m peaks at one session (375), and the excess is gone at 750+ (levels from earlier sessions are stale); 5m is best at 375-750; 60m at 125-250.
+- Caveats: 25 cells, so about one |z| > 2 cell is expected by chance; five positive cells above 2, none negative, all intraday, is coherent but not conclusive. This measures whether structure exists, not whether levels pay off (round 8: they do not).
