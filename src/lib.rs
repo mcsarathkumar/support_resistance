@@ -10,10 +10,10 @@ mod py {
     use pyo3::prelude::*;
     use pyo3::types::PyDict;
 
-    /// find_levels(high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=5.0, min_span=50, zone_touches=2, min_touches=3, max_levels=3, log=False, alpha=0.05, nsim=200, seed=0)
+    /// find_levels(high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=5.0, min_span=50, zone_touches=3, min_touches=3, max_levels=3, log=False, alpha=0.05, nsim=200, seed=0)
     /// -> {"zones": {column: ndarray}, "lines": {column: ndarray}}
     #[pyfunction]
-    #[pyo3(signature = (high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=5.0, min_span=50, zone_touches=2, min_touches=3, max_levels=3, log=false, alpha=0.05, nsim=200, seed=0))]
+    #[pyo3(signature = (high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=5.0, min_span=50, zone_touches=3, min_touches=3, max_levels=3, log=false, alpha=0.05, nsim=200, seed=0))]
     #[allow(clippy::too_many_arguments)]
     fn find_levels<'py>(
         py: Python<'py>,
@@ -43,7 +43,9 @@ mod py {
         z.set_item("hi", r.zones.iter().map(|v| v.hi).collect::<Vec<_>>().into_pyarray(py))?;
         z.set_item("kind", r.zones.iter().map(|v| v.kind).collect::<Vec<_>>().into_pyarray(py))?;
         z.set_item("touches", r.zones.iter().map(|v| v.touches as u64).collect::<Vec<_>>().into_pyarray(py))?;
-        z.set_item("score", r.zones.iter().map(|v| v.score).collect::<Vec<_>>().into_pyarray(py))?;
+        z.set_item("p", r.zones.iter().map(|v| v.p).collect::<Vec<_>>().into_pyarray(py))?;
+        z.set_item("end", r.zones.iter().map(|v| v.end as u64).collect::<Vec<_>>().into_pyarray(py))?;
+        z.set_item("broken", r.zones.iter().map(|v| v.broken).collect::<Vec<_>>().into_pyarray(py))?;
         z.set_item("first", r.zones.iter().map(|v| v.first as u64).collect::<Vec<_>>().into_pyarray(py))?;
         z.set_item("last", r.zones.iter().map(|v| v.last as u64).collect::<Vec<_>>().into_pyarray(py))?;
 

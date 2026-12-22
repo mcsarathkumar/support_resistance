@@ -45,7 +45,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { k: 3, atr_n: 14, tol: 0.5, zone_width: 1.0, max_age: 250, max_dist: 5.0, min_span: 50, zone_touches: 2, min_touches: 3, max_levels: 3, log: false, touch_tol: 0.25, touch_gap: 10, max_slope: 0.1, spread: 0.6, alpha: 0.05, nsim: 200, seed: 0, lookback: 500 }
+        Config { k: 3, atr_n: 14, tol: 0.5, zone_width: 1.0, max_age: 250, max_dist: 5.0, min_span: 50, zone_touches: 3, min_touches: 3, max_levels: 3, log: false, touch_tol: 0.25, touch_gap: 10, max_slope: 0.1, spread: 0.6, alpha: 0.05, nsim: 200, seed: 0, lookback: 500 }
     }
 }
 
@@ -55,10 +55,16 @@ pub struct Zone {
     pub hi: f64,
     /// 1 resistance (above last close), -1 support (below), 0 price is inside.
     pub kind: i8,
+    /// Independent pivots (>= `touch_gap` bars apart) inside the zone before it was broken.
     pub touches: usize,
-    pub score: f64,
+    /// Chance a random walk with the same bars' returns yields a band this well touched (max-statistic test).
+    pub p: f64,
+    /// First and last pivot bar.
     pub first: usize,
     pub last: usize,
+    /// Rectangle's right edge: the bar of the first close through the zone, or the last bar if intact.
+    pub end: usize,
+    pub broken: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -136,49 +142,96 @@ fn median(v: &mut [f64]) -> f64 {
     if v.len() % 2 == 1 { v[m] } else { (v[m - 1] + v[m]) / 2.0 }
 }
 
-/// Newer bars weigh more: linear in (0, 1].
-fn recency(x: usize, n: usize) -> f64 {
-    (x + 1) as f64 / n as f64
+struct Cluster {
+    /// Independent touches, oldest first.
+    t: Vec<Pivot>,
+    lo: f64,
+    hi: f64,
+    first: usize,
+    last: usize,
+    end: usize,
+    broken: bool,
 }
 
-fn zones(p: &[Pivot], a: &[f64], last_close: f64, cfg: &Config) -> Vec<Zone> {
-    let n = a.len();
+/// Span-capped clusters of pivot prices (from each cluster's lowest pivot: gap-chaining merged whole ranges
+/// into one band). A zone ends at the first close `tol` ATRs through it on the side its pivots defend;
+/// pivots after that belong to a different story and are dropped. Touches closer than `touch_gap` count once.
+fn clusters(p: &[Pivot], a: &[f64], c: &[f64], cfg: &Config) -> Vec<Cluster> {
+    let n = c.len();
     let mut s: Vec<Pivot> = p.to_vec();
     s.sort_by(|u, v| u.y.total_cmp(&v.y));
     let mut out = vec![];
     let mut i = 0;
     while i < s.len() {
-        // span cap from the cluster's lowest pivot: gap-chaining merged whole ranges into one band
         let mut j = i + 1;
         while j < s.len() && s[j].y - s[i].y <= cfg.zone_width * a[s[i].x] {
             j += 1;
         }
-        let g = &s[i..j];
-        if g.len() >= cfg.zone_touches && g.iter().any(|q| q.x + cfg.max_age >= n) {
-            let pad = 0.25 * g.iter().map(|q| a[q.x]).sum::<f64>() / g.len() as f64;
-            let (lo, hi) = (g[0].y - pad, g[g.len() - 1].y + pad);
-            out.push(Zone {
-                lo,
-                hi,
-                kind: if hi < last_close { -1 } else if lo > last_close { 1 } else { 0 },
-                touches: g.len(),
-                score: g.iter().map(|q| recency(q.x, n)).sum(),
-                first: g.iter().map(|q| q.x).min().unwrap(),
-                last: g.iter().map(|q| q.x).max().unwrap(),
-            });
-        }
+        let mut g: Vec<Pivot> = s[i..j].to_vec();
         i = j;
+        g.sort_by_key(|q| q.x);
+        let support = g.iter().filter(|q| !q.high).count() * 2 > g.len();
+        let pad = 0.25 * g.iter().map(|q| a[q.x]).sum::<f64>() / g.len() as f64;
+        let (lo, hi) = (g.iter().map(|q| q.y).fold(f64::INFINITY, f64::min) - pad, g.iter().map(|q| q.y).fold(f64::NEG_INFINITY, f64::max) + pad);
+        let brk = (g[0].x..n).find(|&x| if support { c[x] < lo - cfg.tol * a[x] } else { c[x] > hi + cfg.tol * a[x] });
+        let end = brk.unwrap_or(n - 1);
+        let mut t: Vec<Pivot> = vec![];
+        for q in g.iter().filter(|q| q.x < end) {
+            if t.last().map_or(true, |l| q.x - l.x >= cfg.touch_gap) {
+                t.push(*q);
+            }
+        }
+        if let (Some(f), Some(l)) = (t.first(), t.last()) {
+            out.push(Cluster { lo, hi, first: f.x, last: l.x, end, broken: brk.is_some(), t });
+        }
     }
-    out.sort_by(|u, v| v.score.total_cmp(&u.score));
-    // overlap suppression, then a cap per side so old resistance can't crowd out support
+    out
+}
+
+fn null_max_zone_touches(h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> Vec<usize> {
+    let mut rng = Rng(cfg.seed);
+    let mut v: Vec<usize> = (0..cfg.nsim)
+        .map(|_| {
+            let (hh, ll, cc) = resample(h, l, c, &mut rng);
+            let (a, p) = (atr(&hh, &ll, &cc, cfg.atr_n), pivots(&hh, &ll, cfg.k));
+            clusters(&p, &a, &cc, cfg).iter().map(|k| k.t.len()).max().unwrap_or(0)
+        })
+        .collect();
+    v.sort_unstable();
+    v
+}
+
+fn zones(h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> Vec<Zone> {
+    let n = c.len();
+    let (a, p) = (atr(h, l, c, cfg.atr_n), pivots(h, l, cfg.k));
+    let null = null_max_zone_touches(h, l, c, cfg);
+    let pval = |k: usize| (1 + null.iter().filter(|&&v| v >= k).count()) as f64 / (cfg.nsim + 1) as f64;
+    let last_close = c[n - 1];
+    let mut out: Vec<Zone> = clusters(&p, &a, c, cfg)
+        .into_iter()
+        .filter(|k| k.t.len() >= cfg.zone_touches && pval(k.t.len()) <= cfg.alpha && k.last + cfg.max_age >= n)
+        .map(|k| Zone {
+            lo: k.lo,
+            hi: k.hi,
+            kind: if k.hi < last_close { -1 } else if k.lo > last_close { 1 } else { 0 },
+            touches: k.t.len(),
+            p: pval(k.t.len()),
+            first: k.first,
+            last: k.last,
+            end: k.end,
+            broken: k.broken,
+        })
+        .collect();
+    // intact zones first, then best supported, then most recent
+    out.sort_by(|u, v| u.broken.cmp(&v.broken).then(v.touches.cmp(&u.touches)).then(v.last.cmp(&u.last)));
+    // overlap suppression among zones alive at the same time, then a cap per side
     let mut kept: Vec<Zone> = vec![];
     let (mut above, mut below) = (0, 0);
     for z in out {
-        if kept.iter().any(|k| z.lo < k.hi && k.lo < z.hi) {
+        if kept.iter().any(|k| z.lo < k.hi && k.lo < z.hi && z.first <= k.end && k.first <= z.end) {
             continue;
         }
-        let up = (z.lo + z.hi) / 2.0 >= last_close;
-        let n_side = if up { &mut above } else { &mut below };
+        let n_side = if (z.lo + z.hi) / 2.0 >= last_close { &mut above } else { &mut below };
         if *n_side < cfg.max_levels {
             *n_side += 1;
             kept.push(z);
@@ -365,13 +418,12 @@ pub fn find_levels(h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> Result<Leve
     if n < 2 {
         return Ok(Levels::default());
     }
-    let a = atr(h, l, c, cfg.atr_n);
-    let p = pivots(h, l, cfg.k);
-    let mut zones = zones(&p, &a, c[n - 1], cfg);
+    let mut zones = zones(h, l, c, cfg);
     let mut lines = lines(h, l, c, cfg);
     for z in &mut zones {
         z.first += w;
         z.last += w;
+        z.end += w;
     }
     for q in &mut lines {
         q.x0 += w;
@@ -398,7 +450,7 @@ mod tests {
     fn flat_range_gives_two_zones() {
         let (h, l, c) = wave(200, 0.0, 1.0);
         let r = find_levels(&h, &l, &c, &Config::default()).unwrap();
-        assert!(r.zones.iter().any(|z| z.lo < 106.0 && z.hi > 106.0 && z.touches >= 5), "{:?}", r.zones);
+        assert!(r.zones.iter().any(|z| z.lo < 106.0 && z.hi > 106.0 && z.touches >= 5 && !z.broken && z.end == 199), "{:?}", r.zones);
         assert!(r.zones.iter().any(|z| z.lo < 94.0 && z.hi > 94.0 && z.touches >= 5), "{:?}", r.zones);
     }
 
@@ -461,6 +513,44 @@ mod tests {
         for q in &r.lines {
             assert!(q.touches >= 3 && q.x1 - q.x0 >= 50 && q.p <= 0.05, "{q:?}");
         }
+    }
+
+    /// Noise reflected between two walls; the walls move down by `shift` at `at`.
+    fn walled(n: usize, at: usize, shift: f64, seed: u64) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+        let mut rng = Rng(seed);
+        let mut u = || (rng.next_u64() >> 11) as f64 / (1u64 << 53) as f64;
+        let (mut x, mut c) = (100.0, vec![]);
+        for i in 0..n {
+            let (lo, hi) = if i < at { (98.5, 101.5) } else { (98.5 - shift, 101.5 - shift) };
+            x += 2.8 * (u() - 0.5) + if i == at { -shift } else { 0.0 };
+            if x < lo { x = 2.0 * lo - x }
+            if x > hi { x = 2.0 * hi - x }
+            c.push(x);
+        }
+        (c.iter().map(|v| v + 0.5).collect(), c.iter().map(|v| v - 0.5).collect(), c)
+    }
+
+    #[test]
+    fn cluster_ends_at_the_break_and_drops_later_pivots() {
+        // tests the geometry directly; significance is covered by the flat-range and random-walk tests
+        let (h, l, c) = walled(500, 250, 30.0, 7);
+        let (a, p) = (atr(&h, &l, &c, 14), pivots(&h, &l, 3));
+        let cs = clusters(&p, &a, &c, &Config::default());
+        let old = cs.iter().find(|k| k.lo < 99.0 && k.hi > 97.0 && k.first < 200 && k.t.len() >= 10).expect("old support");
+        assert!(old.broken && old.end >= 250 && old.end < 262 && old.last < old.end, "{:?}", (old.first, old.last, old.end));
+        let new = cs.iter().find(|k| k.lo < 69.5 && k.hi > 67.0 && k.t.len() >= 10).expect("new support");
+        assert!(!new.broken && new.first >= 250 && new.end == 499);
+    }
+
+    #[test]
+    fn random_walks_rarely_yield_zones() {
+        let cfg = Config { nsim: 100, ..Config::default() };
+        let hits = (0..60u64).filter(|&s| {
+            let (h, l, c) = random_walk(400, 5000 + s);
+            !find_levels(&h, &l, &c, &cfg).unwrap().zones.is_empty()
+        }).count();
+        eprintln!("zone false-positive walks: {hits}/60");
+        assert!(hits <= 12, "false-positive walks: {hits}/60");
     }
 
     #[test]
