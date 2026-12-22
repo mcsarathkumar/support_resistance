@@ -25,3 +25,36 @@ rustc-ice-*.txt
 
 # Python
 __pycache__/
+
+# Python build / test artifacts
+*.py[cod]
+*.so
+*.pyd
+*.dylib
+*.egg-info/
+.eggs/
+build/
+dist/
+wheelhouse/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Local config and logs
+.env
+.env.*
+*.log
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/
+*.swp
