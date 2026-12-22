@@ -30,6 +30,7 @@ Every layer has `id` (stable key; the checkbox state is kept per id across views
 | type | item fields |
 |---|---|
 | `zones` | `lo`, `hi`, `color` (rgba): horizontal band across the pane |
+| `rects` | `t0`, `t1` (bar times), `lo`, `hi`, `fill`, `stroke`, `dash`, `label`: a rectangle between two times and two prices (zones, ranges, candidates) |
 | `lines` | `points` `[[time, price], ...]`, `color`, `width`, `style` (`solid` / `dotted` / `dashed`). Lines never stretch the price axis |
 | `hlines` | `price`, `color`, `width`, `style`, `title` (shown on the price axis) |
 | `markers` | `time`, `position` (`aboveBar` / `belowBar` / `inBar`), `shape` (`arrowUp`, `arrowDown`, `circle`, `square`), `color`, `text` |

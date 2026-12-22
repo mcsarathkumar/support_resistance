@@ -105,3 +105,26 @@ Measured on 300 symbols, daily, causally (state known at the confirm bar), theta
 - Forward 20-bar return in ATRs by state: Up +0.686, Down +0.486, Contracting +0.596, Expanding +0.456, Range +0.484 (all-state mean +0.567, a strong up-drift sample). No null was run for this, so it is not claimed as an edge.
 
 Conclusion: the labels describe structure correctly and without look-ahead; the label sequence itself is not evidence of trend continuation.
+
+---
+# Round 6: statistical screening, causal trend state, accumulation / distribution ranges
+
+Changes (all Rust, all with tests): `structure::dynamics` gives a per-bar trend state with close-based BOS / CHoCH events and the unconfirmed extreme (the HDFCBANK "Down after a 29% rally" bug now reads Transition); trendlines need >= 3 independent touches (>= 10 bars apart, span >= 50, no gap > 60% of the span), a slope cap of 0.1 ATR/bar and a max-statistic p-value; zones need >= 3 independent touches, end at the first close through them, and carry a p-value; `ranges::find_ranges` finds low-drift boxes (both edges touched twice, closed after 2 outside closes) and reads them as Accumulation / Distribution only with a prior trend plus a permutation-significant Chaikin money flow. The `score` field is gone. Null for all three = iid shuffle of the bars' log-returns (a random walk with the same return distribution). A block bootstrap (blocks of 20) was tried first and rejected: it keeps short-range mean reversion, so genuine ranges looked ordinary (planted tests failed).
+
+Calibration on random walks (should be <= ~5% per test; max-statistic makes it conservative): zones 2/60, lines 1/60, ranges 18/300 (6%).
+
+Real data, 444 NSE symbols, last 500 daily bars, vs. a shuffled-return surrogate of the same bars:
+
+| | real | surrogate |
+|---|---|---|
+| symbols with a significant zone | 4.3% | 2.3% |
+| with a significant trendline | 2.0% | 2.0% |
+| with a significant range | 5.4% | 7.0% |
+
+So real daily prices carry little more S/R structure than a random walk with the same bars: lines no more, zones marginally (19 vs 10 symbols, Fisher p about 0.1), ranges fewer. This is the same conclusion as rounds 1-5 reached by a different route.
+
+Accumulation vs Distribution: 90 closed boxes over the same symbols (500-bar chunks, boxes accepted at p <= 0.2, kind read 10 bars after opening, outcome = eventual breakout direction). Only 6 boxes were classified at all (2 Accumulation, 4 Distribution; 84 plain Range, 58% broke up). The test has no power; the classification is too rarely significant to evaluate. No predictive claim.
+
+Take-aways: the screened output is sparse and honest (HDFCBANK latest bar: one zone, one range, no lines; RELIANCE: nothing). The accumulation / distribution reading is descriptive. Known limits: single pivot scale; p-values assume exchangeable returns (volatility clustering is ignored); the box start is the first qualifying 30-bar window, not the true start; role reversal (a broken zone becoming the opposite side) is not modelled.
+
+Environment note: on this machine a stripped `--release` build of the extension fails to load ("mis-aligned LINKEDIT string pool", a linker issue); `CARGO_PROFILE_RELEASE_DEBUG=1 maturin develop --release` works. Check `maturin build` wheels before publishing.
