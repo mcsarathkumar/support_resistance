@@ -27,6 +27,7 @@
   <span id="title">Chart viewer</span>
   <select id="view" hidden></select>
   <span id="toggles"></span>
+  <label id="pwrap" hidden title="Hide zones and lines whose p-value is above this">max p <input type="range" id="pmax" min="0.01" max="1" step="0.01"> <b id="pval"></b></label>
   <span style="margin-left:auto"><input type="file" id="file" accept=".json,application/json"></span>
 </header>
 <div id="err"></div>
@@ -104,7 +105,7 @@ const LAYERS = {
     time: m.time, position: m.position || 'aboveBar', shape: m.shape || 'circle', color: m.color || '#444', text: m.text || '' })),
 };
 
-let spec = null, candle = null, markersApi = null, extra = [], enabled = {};
+let spec = null, candle = null, markersApi = null, extra = [], enabled = {}, pmax = 1;
 
 function fail(msg) { $('err').textContent = msg; }
 
@@ -144,8 +145,12 @@ function render(rebuildToggles = true) {
     extra.push(vol);
   }
   const ctx = { chart, candle, extra, markers: [], t0: v.bars[0][0], t1: v.bars[v.bars.length - 1][0] }, problems = [];
+  let withP = 0, shown = 0;                                                // items carrying a "p" can be filtered live by the slider
   v.layers.forEach(L => {
     if (!enabled[L.id]) return;
+    if (L.items.some(it => typeof it.p === 'number')) {
+      withP += L.items.length; L = { ...L, items: L.items.filter(it => typeof it.p !== 'number' || it.p <= pmax + 1e-9) }; shown += L.items.length;
+    }
     if (!LAYERS[L.type]) return problems.push(`layer "${L.id}": unknown type "${L.type}" (known: ${Object.keys(LAYERS).join(', ')})`);
     try { LAYERS[L.type](ctx, L); } catch (e) { problems.push(`layer "${L.id}": ${e.message}`); }
   });
@@ -153,12 +158,13 @@ function render(rebuildToggles = true) {
   try { markersApi = LW.createSeriesMarkers(candle, ctx.markers); } catch (e) { problems.push('markers: ' + e.message); }
   const nb = v.bars.length, fb = spec.focus;                      // optional "focus": initially show only the last N bars
   if (fb && fb < nb) chart.timeScale().setVisibleLogicalRange({ from: nb - fb, to: nb + 3 }); else chart.timeScale().fitContent();
+  $('pwrap').hidden = !withP; $('pval').textContent = `${pmax.toFixed(2)} (${shown} of ${withP} shown)`;
   $('info').textContent = v.info; $('note').textContent = v.note;
   if (problems.length) fail(problems.join('\n'));
 }
 
 function load(s) {
-  spec = s; enabled = {}; $('drop').style.display = 'none'; $('chart').style.display = '';
+  spec = s; enabled = {}; pmax = typeof s.pmax === 'number' ? s.pmax : 1; $('pmax').value = pmax; $('drop').style.display = 'none'; $('chart').style.display = '';
   const sel = $('view'); sel.replaceChildren();
   sel.hidden = !s.views;
   (s.views || []).forEach((v, i) => { const o = document.createElement('option'); o.value = i; o.textContent = v.name || 'view ' + (i + 1); sel.append(o); });
@@ -173,6 +179,7 @@ const chart = LW.createChart($('chart'), {
   rightPriceScale: { borderVisible: false }, timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false },
 });
 $('view').onchange = () => render(true);
+$('pmax').oninput = e => { pmax = +e.target.value; render(false); };
 $('file').onchange = e => e.target.files[0] && loadFile(e.target.files[0]);
 ['dragenter', 'dragover'].forEach(t => addEventListener(t, e => { e.preventDefault(); document.body.classList.add('dragging'); }));
 ['dragleave', 'drop'].forEach(t => addEventListener(t, e => { e.preventDefault(); document.body.classList.remove('dragging'); }));
