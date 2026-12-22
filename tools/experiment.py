@@ -5,7 +5,8 @@ import evaluate as ev
 from evaluate import outcome, atr_at
 
 
-def evaluate_gen(uni, gen, start=250, stop=10**9, step=15, n_null=4, seed=0, boot=1000, min_bars=250):
+def evaluate_gen(uni, gen, start=250, stop=10**9, step=15, n_null=4, seed=0, boot=1000, min_bars=250, block=None):
+    """block: bars per resampling cluster (None = one cluster per symbol). Use it when there are few symbols."""
     rng = random.Random(seed); rows = []
     for s, (h, l, c, _, v) in uni:
         for t in range(max(start, min_bars), min(stop, len(c) - ev.H), step):
@@ -13,13 +14,13 @@ def evaluate_gen(uni, gen, start=250, stop=10**9, step=15, n_null=4, seed=0, boo
             for up, lo, hi in gen(h[:t], l[:t], c[:t], a, v[:t]):
                 band = lambda j, lo=lo, hi=hi: (lo, hi)
                 tch, b = outcome(h, l, c, t, band, not up, a)
-                rows.append((s, 1, b))
+                rows.append((s if block is None else f"{s}:{t // block}", 1, b))
                 d = abs((lo + hi) / 2 - last) / a
                 for _ in range(n_null):
                     dd = max(0.0, d + rng.uniform(-0.5, 0.5)) * a; p = last + dd if up else last - dd
                     w = hi - lo
                     tch, b = outcome(h, l, c, t, lambda j, p=p, w=w: (p - w / 2, p + w / 2), not up, a)
-                    rows.append((s, 0, b))
+                    rows.append((s if block is None else f"{s}:{t // block}", 0, b))
     df = pd.DataFrame(rows, columns=["sym", "real", "bounce"]).dropna()
     ls, w = [], []
     for s, g in df.groupby("sym"):
