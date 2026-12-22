@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chart viewer</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.4.0/dist/lightweight-charts.standalone.production.min.js"></script>
+<style>
+  :root { --line: #e3e6ec; --muted: #5a6275; }
+  body { font: 14px/1.45 system-ui, sans-serif; margin: 0; color: #1d2330; background: #fff; }
+  header { padding: 10px 16px; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; }
+  header label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+  select, input[type=file] { font: inherit; }
+  .sw { display: inline-block; width: 11px; height: 11px; border-radius: 2px; }
+  #title { font-weight: 600; }
+  #chart { height: 72vh; min-height: 420px; }
+  #info, #note, #err { padding: 8px 16px; }
+  #info { color: var(--muted); border-top: 1px solid var(--line); }
+  #note { color: #8a4b00; }
+  #err { color: #b00020; white-space: pre-wrap; }
+  #drop { display: none; place-items: center; height: 60vh; margin: 16px; border: 2px dashed #b9c0cf; border-radius: 10px; color: var(--muted); text-align: center; }
+  body.dragging #drop { border-color: #1f4fd8; }
+</style>
+</head>
+<body>
+<header>
+  <span id="title">Chart viewer</span>
+  <select id="view" hidden></select>
+  <span id="toggles"></span>
+  <span style="margin-left:auto"><input type="file" id="file" accept=".json,application/json"></span>
+</header>
+<div id="err"></div>
+<div id="drop">Drop a chart spec (.json) here, or use the file picker above.<br>Or open this page as chart.html?spec=path/to/spec.json (over http).<br>Format: see spec.md next to this file.</div>
+<div id="chart"></div>
+<div id="info"></div>
+<div id="note"></div>
+
+<script>
+/* Reusable chart viewer. All content comes from a JSON "spec" (see spec.md); to add a visual, write a spec, not HTML.
+   Spec sources, in order: window.CHART_SPEC (embed), ?spec=url (fetch), file picker / drag-and-drop.
+   New layer kind? Add one function to LAYERS below. */
+const LW = LightweightCharts;
+const $ = id => document.getElementById(id);
+const STYLE = { solid: LW.LineStyle.Solid, dotted: LW.LineStyle.Dotted, dashed: LW.LineStyle.Dashed };
+
+class ZonePrimitive {                       // horizontal band between two prices, full pane width
+  constructor(lo, hi, color) { this.lo = lo; this.hi = hi; this.color = color; }
+  attached(p) { this.series = p.series; }
+  detached() {}
+  paneViews() {
+    const self = this;
+    return [{ zOrder: () => 'bottom', renderer: () => ({ draw(target) {
+      target.useBitmapCoordinateSpace(s => {
+        const y1 = self.series.priceToCoordinate(self.hi), y2 = self.series.priceToCoordinate(self.lo);
+        if (y1 === null || y2 === null) return;
+        s.context.fillStyle = self.color;
+        s.context.fillRect(0, Math.round(Math.min(y1, y2) * s.verticalPixelRatio), s.bitmapSize.width,
+                           Math.max(1, Math.round(Math.abs(y2 - y1) * s.verticalPixelRatio)));
+      });
+    } }) }];
+  }
+}
+
+/* One renderer per layer type: (ctx, layer) where ctx = { chart, candle, extra[], markers[] }. */
+const LAYERS = {
+  zones: (c, L) => L.items.forEach(z => c.candle.attachPrimitive(new ZonePrimitive(z.lo, z.hi, z.color || 'rgba(31,79,216,0.15)'))),
+  hlines: (c, L) => L.items.forEach(h => c.candle.createPriceLine({
+    price: h.price, color: h.color || '#1f4fd8', lineWidth: h.width || 1, lineStyle: STYLE[h.style] ?? STYLE.solid,
+    axisLabelVisible: !!h.title, title: h.title || '' })),
+  lines: (c, L) => L.items.forEach(l => {
+    const s = c.chart.addSeries(LW.LineSeries, {
+      color: l.color || '#a01010', lineWidth: l.width || 2, lineStyle: STYLE[l.style] ?? STYLE.solid,
+      priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+      autoscaleInfoProvider: () => null });                       // lines never stretch the price axis
+    s.setData(l.points.map(p => ({ time: p[0], value: p[1] })).sort((a, b) => (a.time < b.time ? -1 : 1)));
+    c.extra.push(s);
+  }),
+  markers: (c, L) => L.items.forEach(m => c.markers.push({
+    time: m.time, position: m.position || 'aboveBar', shape: m.shape || 'circle', color: m.color || '#444', text: m.text || '' })),
+};
+
+let spec = null, candle = null, markersApi = null, extra = [], enabled = {};
+
+function fail(msg) { $('err').textContent = msg; }
+
+function currentView() {
+  const v = spec.views ? spec.views[+$('view').value] : spec;
+  return { bars: v.bars || spec.bars, layers: v.layers || spec.layers || [], info: v.info || '', note: v.note || spec.note || '', title: v.title || spec.title || 'Chart' };
+}
+
+function renderToggles(v) {
+  $('toggles').replaceChildren();
+  v.layers.forEach(L => {
+    if (!(L.id in enabled)) enabled[L.id] = L.default !== false;
+    const lab = document.createElement('label'), cb = document.createElement('input'), sw = document.createElement('span');
+    cb.type = 'checkbox'; cb.checked = enabled[L.id];
+    cb.onchange = () => { enabled[L.id] = cb.checked; render(false); };
+    sw.className = 'sw'; sw.style.background = L.swatch || '#999';
+    lab.append(cb, sw, document.createTextNode(L.name || L.id));
+    $('toggles').append(lab);
+  });
+}
+
+function render(rebuildToggles = true) {
+  $('err').textContent = '';
+  const v = currentView();
+  if (!Array.isArray(v.bars) || !v.bars.length || v.bars[0].length < 5) return fail('spec needs "bars": [[time, open, high, low, close(, volume)], ...]');
+  document.title = v.title; $('title').textContent = v.title;
+  if (rebuildToggles) renderToggles(v);
+  if (markersApi) { markersApi.setMarkers([]); markersApi.detach(); markersApi = null; }   // else old labels linger across views
+  if (candle) chart.removeSeries(candle);
+  extra.forEach(s => chart.removeSeries(s)); extra = [];
+  candle = chart.addSeries(LW.CandlestickSeries, { upColor: '#26a69a', downColor: '#ef5350', borderVisible: false, wickUpColor: '#26a69a', wickDownColor: '#ef5350' });
+  candle.setData(v.bars.map(b => ({ time: b[0], open: b[1], high: b[2], low: b[3], close: b[4] })));
+  if (v.bars[0].length > 5) {
+    const vol = chart.addSeries(LW.HistogramSeries, { priceScaleId: '', priceFormat: { type: 'volume' }, color: 'rgba(120,130,150,0.35)', lastValueVisible: false, priceLineVisible: false });
+    vol.priceScale().applyOptions({ scaleMargins: { top: 0.85, bottom: 0 } });
+    vol.setData(v.bars.map(b => ({ time: b[0], value: b[5] })));
+    extra.push(vol);
+  }
+  const ctx = { chart, candle, extra, markers: [] }, problems = [];
+  v.layers.forEach(L => {
+    if (!enabled[L.id]) return;
+    if (!LAYERS[L.type]) return problems.push(`layer "${L.id}": unknown type "${L.type}" (known: ${Object.keys(LAYERS).join(', ')})`);
+    try { LAYERS[L.type](ctx, L); } catch (e) { problems.push(`layer "${L.id}": ${e.message}`); }
+  });
+  ctx.markers.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+  try { markersApi = LW.createSeriesMarkers(candle, ctx.markers); } catch (e) { problems.push('markers: ' + e.message); }
+  chart.timeScale().fitContent();
+  $('info').textContent = v.info; $('note').textContent = v.note;
+  if (problems.length) fail(problems.join('\n'));
+}
+
+function load(s) {
+  spec = s; enabled = {}; $('drop').style.display = 'none'; $('chart').style.display = '';
+  const sel = $('view'); sel.replaceChildren();
+  sel.hidden = !s.views;
+  (s.views || []).forEach((v, i) => { const o = document.createElement('option'); o.value = i; o.textContent = v.name || 'view ' + (i + 1); sel.append(o); });
+  render();
+}
+async function loadFile(f) { try { load(JSON.parse(await f.text())); } catch (e) { fail('could not read spec: ' + e.message); } }
+
+const chart = LW.createChart($('chart'), {
+  autoSize: true,
+  layout: { background: { color: '#ffffff' }, textColor: '#1d2330' },
+  grid: { vertLines: { color: '#f0f2f6' }, horzLines: { color: '#f0f2f6' } },
+  rightPriceScale: { borderVisible: false }, timeScale: { borderVisible: false },
+});
+$('view').onchange = () => render(true);
+$('file').onchange = e => e.target.files[0] && loadFile(e.target.files[0]);
+['dragenter', 'dragover'].forEach(t => addEventListener(t, e => { e.preventDefault(); document.body.classList.add('dragging'); }));
+['dragleave', 'drop'].forEach(t => addEventListener(t, e => { e.preventDefault(); document.body.classList.remove('dragging'); }));
+addEventListener('drop', e => e.dataTransfer.files[0] && loadFile(e.dataTransfer.files[0]));
+
+const url = new URLSearchParams(location.search).get('spec');
+if (window.CHART_SPEC) load(window.CHART_SPEC);
+else if (url) fetch(url).then(r => r.ok ? r.json() : Promise.reject(new Error(r.status + ' ' + r.statusText))).then(load).catch(e => fail('could not load ' + url + ': ' + e.message));
+else { $('chart').style.display = 'none'; $('drop').style.display = 'grid'; }
+</script>
+</body>
+</html>

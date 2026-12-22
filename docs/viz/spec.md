@@ -1,0 +1,66 @@
+# Chart spec (for `chart.html`)
+
+`chart.html` is a viewer. It draws whatever a JSON spec describes, so a new visual is a new spec file, not new HTML.
+
+Open a spec:
+- `chart.html?spec=path/to/spec.json` (serve the folder over http, e.g. `python3 -m http.server`), or
+- open `chart.html` and drag the JSON onto it / use the file picker (works from `file://`), or
+- embed: `<script>window.CHART_SPEC = {...}</script>` before the viewer script.
+
+## Shape
+
+```jsonc
+{
+  "title": "HDFCBANK daily",
+  "bars": [["2025-04-29", 960.1, 972.0, 955.3, 968.2, 1234567], ...],   // [time, open, high, low, close, (volume)]
+  "note": "text shown under the chart",
+  "layers": [ /* Layer, see below */ ],
+
+  // OR several selectable views (dropdown). A view may override title / bars / layers / info / note.
+  "views": [ { "name": "latest", "info": "...", "layers": [ ... ] }, { "name": "120 bars ago", "layers": [ ... ] } ]
+}
+```
+
+`time` is `"YYYY-MM-DD"` (daily) or a Unix timestamp in seconds (intraday). A sixth bar value adds a volume histogram.
+
+## Layers
+
+Every layer has `id` (stable key; the checkbox state is kept per id across views), `name` (toggle label), `type`, `items`, and optional `default` (false = start hidden) and `swatch` (toggle colour).
+
+| type | item fields |
+|---|---|
+| `zones` | `lo`, `hi`, `color` (rgba): horizontal band across the pane |
+| `lines` | `points` `[[time, price], ...]`, `color`, `width`, `style` (`solid` / `dotted` / `dashed`). Lines never stretch the price axis |
+| `hlines` | `price`, `color`, `width`, `style`, `title` (shown on the price axis) |
+| `markers` | `time`, `position` (`aboveBar` / `belowBar` / `inBar`), `shape` (`arrowUp`, `arrowDown`, `circle`, `square`), `color`, `text` |
+
+Unknown layer types and bad items are reported in red above the chart; the rest still renders.
+
+## Adding a new kind of layer
+
+Add one function to the `LAYERS` table in `chart.html`: `(ctx, layer) => ...`, where `ctx = { chart, candle, extra, markers }`. Push any series you add onto `ctx.extra` (so they are cleaned up on redraw) and marker objects onto `ctx.markers`. Nothing else changes.
+
+## Building a spec from the package
+
+Package output maps directly onto layers. This is a sketch to adapt (it is documentation, not shipped code):
+
+```python
+import support_resistance as sr
+t = len(close)                                   # "as of" bar count (use len(close) - 120 for a past cut-off)
+lv = sr.find_levels(high[:t], low[:t], close[:t])
+md = sr.find_modes(high[:t], low[:t], close[:t], 2.0, 0.5, 500, 100, t)
+st = sr.find_structure(high[:t], low[:t], close[:t])
+
+zones = [{"lo": a, "hi": b, "color": {-1: "rgba(42,157,63,.2)", 0: "rgba(224,160,0,.22)", 1: "rgba(214,39,40,.2)"}[int(k)]}
+         for a, b, k in zip(lv["zones"]["lo"], lv["zones"]["hi"], lv["zones"]["kind"])]
+# trendline value at bar x: y_last + slope * (x - (t - 1)); draw from x0 to the last bar you want to show
+lines = [{"points": [[dates[x0], y0], [dates[-1], y_last + slope * (len(close) - 1 - (t - 1))]],
+          "color": "#1a7f2e" if k < 0 else "#a01010"}
+         for k, x0, y0, y_last, slope in zip(lv["lines"]["kind"], lv["lines"]["x0"], lv["lines"]["y0"], lv["lines"]["y_last"], lv["lines"]["slope"])]
+modes = [{"price": p, "title": f"mode p={pv:.2f}", "style": "solid" if pv <= .3 else "dotted"} for p, pv in zip(md["price"], md["p"])]
+labels = [{"time": dates[b], "position": "aboveBar" if hi else "belowBar", "shape": "arrowDown" if hi else "arrowUp", "text": lab}
+          for b, hi, lab in zip(st["bar"], st["is_high"], st["label"]) if lab != "First"]
+# for a causal view place each label at dates[confirm] instead of dates[bar]
+```
+
+Then wrap them as `{"id": "zones", "name": "Zones", "type": "zones", "items": zones}` etc. and dump the spec as JSON.
