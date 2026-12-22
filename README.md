@@ -34,4 +34,6 @@ Coverage of the S&R rules checklist: `docs/rules-coverage.md`. Round 8 of `docs/
 
 These are a convention, not an optimum: `min` is where the synthetic power test starts missing real levels; `detect` and `context` come from session coverage (previous day/week/month levels need prior sessions). Rounds 9-10 of `docs/evaluation-log.md` found no window length that real Nifty data favours, and no evidence that detected levels beat random bands.
 
+`lookback` is fast at the defaults (<= 500 bars, well under a second) but the trendline search is quadratic in pivots: 5,000 bars with `lookback=5000` took about 6 s.
+
 Viewer: `docs/viz/chart.html?spec=examples/hdfcbank-simple.spec.json` shows only zones, trendlines, HH/HL/LH/LL and CHoCH. Drag the **max p** slider to filter zones and lines live; p is the chance a random walk with the same volatility path gives a level this well touched.

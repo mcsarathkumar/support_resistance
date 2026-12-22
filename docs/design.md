@@ -1,22 +1,13 @@
-# Design (full target, v1 is a slice)
+# Design (as built)
 
-## Full pipeline
-1. Validate OHLC (NaN, high >= low), optional log transform, ATR.
-2. Multi-scale pivots: fractal (k bars each side) and ATR-threshold zigzag.
-3. Horizontal zones: weight pivots (recency decay, volume, bounce amplitude in ATR), 1-D clustering or KDE peaks, zone = [lo, hi] from weighted spread floored by an ATR fraction.
-4. Diagonal lines: enumerate same-kind pivot pairs within a lookback; reject if closes violate the line beyond tolerance; count touches; refit with Theil-Sen; dedupe near-identical lines (angle + intercept, non-max suppression). Prune with slope bounds and minimum spacing.
-5. Pattern pairing: for each (support, resistance) line pair compute slope relation and intersection x; classify parallel / converging / diverging; require time overlap and price enclosure.
-6. Scoring (0-1, comparable across kinds): touches, mean bounce in ATR, recency, age, violations (wick vs close), role reversal, volume confirmation.
-7. Deterministic sorted output (no RNG; stable tie-breaks; Theil-Sen over RANSAC).
+One crate (lib + cdylib), plain Rust over `&[f64]`, thin pyo3 wrapper; deps are `pyo3` (abi3-py311) and `numpy` only. Everything is causal: output at bar t uses bars <= t.
 
-## Architecture options (deferred until needed)
-- Cargo workspace split: `sr-core` (pure Rust, `&[f64]`) + `sr-py` (pyo3/maturin).
-- Zero-copy input via the Arrow C Data Interface (`pyo3-arrow`/`arrow`) from pandas/polars/pyarrow.
-- Arrow RecordBatch output.
-- `rayon` batch across symbols; streaming `update(bar)` API.
-- Candidate crates (approved for use when justified): arrow, pyo3-arrow, ndarray, nalgebra (robust fits, intersections), statrs (KDE bandwidth, null tests), rayon, serde. Polars only through Arrow, never a dependency.
+1. **Input checks:** finite, prices > 0 (the null takes log ratios), high >= low, equal lengths, `atr_n`, `nsim`, `k` >= 1.
+2. **Pivots:** k-bar fractals; swings for structure come from an ATR zigzag (`structure.rs`).
+3. **Zones:** ATR-clustered pivots, span-capped; a zone breaks on the first close `tol` ATR through it; touches must be `touch_gap` bars apart. Optional structure zones (HL/LH/BOS) merge in.
+4. **Lines:** same-side pivot pairs, Theil-Sen refit, slope cap, close-break test, dedupe.
+5. **Significance:** max-statistic permutation test. Null = bootstrap of the bars' log-returns and wick shapes with the volatility path kept (`vol_null`, default on). `p = (1 + #{null >= observed}) / (nsim + 1)`; there is no 0-1 score.
+6. **Extras (reported, not folded into p):** rejection / wick / core / sweeps / role reversal (`reaction.rs`), previous-period, opening-range, gap, round-number levels and session VWAP (`session.rs`), ranges (`ranges.rs`, iid null on purpose), density modes (`modes.rs`).
+7. **Output:** dict of numpy arrays per kind, deterministic for a given `seed`.
 
-## v1 as built
-- One crate, lib + cdylib, maturin. Plain Rust functions over `&[f64]`, thin pyo3 wrapper.
-- Dependencies: `pyo3` (abi3-py311) and `numpy` only.
-- Input: float64 numpy arrays (`df["high"].to_numpy()`). Output: dict of numpy arrays per kind (`zones`, `lines`).
+Not built: weighted strength score, per-bar incremental API, Arrow I/O, rayon batching.

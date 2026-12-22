@@ -67,7 +67,9 @@ mod py {
             Some(v) => v.as_slice()?.to_vec(),
             None => (0..c.len()).map(|i| if i == 0 { c[0] } else { c[i - 1] }).collect(),
         };
-        let r = run(&o, high.as_slice()?, low.as_slice()?, c, &cfg).map_err(PyValueError::new_err)?;
+        let (h, l) = (high.as_slice()?, low.as_slice()?);
+        // the 200+ simulated paths run without Python's lock so other threads keep going
+        let r = py.detach(|| run(&o, h, l, c, &cfg)).map_err(PyValueError::new_err)?;
 
         let z = PyDict::new(py);
         z.set_item("lo", r.zones.iter().map(|v| v.lo).collect::<Vec<_>>().into_pyarray(py))?;

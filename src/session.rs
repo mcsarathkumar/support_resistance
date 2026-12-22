@@ -39,6 +39,8 @@ fn spans(ids: &[i64]) -> Result<Vec<(usize, usize)>, String> {
     Ok(out)
 }
 
+const MAX_ROUND: usize = 200;
+
 fn hl(h: &[f64], l: &[f64], s: (usize, usize)) -> (f64, f64) {
     (h[s.0..=s.1].iter().cloned().fold(f64::NEG_INFINITY, f64::max), l[s.0..=s.1].iter().cloned().fold(f64::INFINITY, f64::min))
 }
@@ -91,6 +93,9 @@ pub fn reference_levels(o: &[f64], h: &[f64], l: &[f64], c: &[f64], day: &[i64],
         if cfg.round_step > 0.0 {
             let (dh, dl) = hl(h, l, *s);
             let mut m = (dl / cfg.round_step).ceil();
+            if (dh / cfg.round_step).floor() - m >= MAX_ROUND as f64 {
+                return Err(format!("round_step {} gives more than {MAX_ROUND} round levels in one session; use a larger step", cfg.round_step));
+            }
             while m * cfg.round_step <= dh {
                 let y = m * cfg.round_step;
                 out.push(RefLevel { kind: "ROUND", lo: y, hi: y, start: s.0, end: s.1 });

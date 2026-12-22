@@ -15,3 +15,7 @@ python = ["dep:pyo3", "dep:numpy"]
 [dependencies]
 pyo3 = { version = "0.30", features = ["abi3-py311", "extension-module"], optional = true }
 numpy = { version = "0.30", optional = true }
+
+# Fully stripped release builds fail to load on macOS ("mis-aligned LINKEDIT string pool"); keeping line tables avoids it.
+[profile.release]
+debug = 1

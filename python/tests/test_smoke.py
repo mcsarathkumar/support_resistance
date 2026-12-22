@@ -53,3 +53,16 @@ def test_candle_count_contract():
     with pytest.raises(ValueError, match="candles supplied"):
         sr.find_levels(*a, timeframe="15m")    # 100 < 200 for 15m
     sr.find_levels(*a, min_bars=0)             # explicit override works
+
+
+def test_bad_parameters_and_prices_raise():
+    import pytest
+    df = frame(300)
+    h, l, c = (df[k].to_numpy() for k in ("high", "low", "close"))
+    for bad in ({"atr_n": 0}, {"nsim": 0}):
+        with pytest.raises(ValueError):
+            sr.find_levels(h, l, c, **bad)
+    with pytest.raises(ValueError):  # a series crossing zero (spread) would give NaN null paths and fake significance
+        sr.find_levels(h - 100, l - 100, c - 100)
+    with pytest.raises(ValueError):
+        sr.find_reference_levels(c, h, l, c, np.ones(300), np.arange(300) // 30, round_step=0.001)

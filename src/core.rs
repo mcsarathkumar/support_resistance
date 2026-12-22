@@ -545,16 +545,17 @@ pub fn find_levels(h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> Result<Leve
 pub fn find_levels_ohlc(o: &[f64], h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> Result<Levels, String> {
     let n = c.len();
     if h.len() != n || l.len() != n || o.len() != n {
-        return Err("high, low, close must have the same length".into());
+        return Err("open, high, low, close must have the same length".into());
     }
-    if h.iter().chain(l).chain(o).chain(c).any(|v| !v.is_finite() || (cfg.log && *v <= 0.0)) {
-        return Err("prices must be finite (and > 0 with log=True)".into());
+    // the significance null takes log price ratios, so non-positive prices (spreads, bad ticks) would give NaN paths and fake significance
+    if h.iter().chain(l).chain(o).chain(c).any(|v| !v.is_finite() || *v <= 0.0) {
+        return Err("prices must be finite and > 0".into());
     }
     if h.iter().zip(l).any(|(h, l)| h < l) {
         return Err("high must be >= low".into());
     }
-    if n == 0 || cfg.k == 0 || cfg.min_touches < 2 {
-        return Err("need n > 0, k >= 1 and min_touches >= 2".into());
+    if n == 0 || cfg.k == 0 || cfg.min_touches < 2 || cfg.atr_n == 0 || cfg.nsim == 0 {
+        return Err("need n > 0, k >= 1, min_touches >= 2, atr_n >= 1 and nsim >= 1".into());
     }
     // only the last `lookback` bars; indices are shifted back at the end
     let w = n.saturating_sub(cfg.lookback);
