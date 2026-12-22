@@ -61,9 +61,34 @@ class ZonePrimitive {                       // horizontal band between two price
   }
 }
 
+class RectPrimitive {                       // rectangle between two times and two prices, optional label, fill and dashed stroke
+  constructor(r, t0, t1) { this.r = r; this.t0 = t0; this.t1 = t1; }       // t0/t1: first and last bar time of the data
+  attached(p) { this.series = p.series; this.chart = p.chart; }
+  detached() {}
+  paneViews() {
+    const self = this, r = this.r;
+    return [{ zOrder: () => 'bottom', renderer: () => ({ draw(target) {
+      target.useBitmapCoordinateSpace(s => {
+        const ts = self.chart.timeScale();
+        const x = t => { const v = ts.timeToCoordinate(t); return v !== null ? v : (t < self.t0 ? 0 : s.bitmapSize.width / s.horizontalPixelRatio); };
+        const x1 = x(r.t0) * s.horizontalPixelRatio, x2 = x(r.t1) * s.horizontalPixelRatio;
+        const y1 = self.series.priceToCoordinate(r.hi) * s.verticalPixelRatio, y2 = self.series.priceToCoordinate(r.lo) * s.verticalPixelRatio;
+        if (![x1, x2, y1, y2].every(Number.isFinite)) return;
+        const c = s.context, w = Math.max(1, x2 - x1), h = Math.max(1, y2 - y1);
+        if (r.fill) { c.fillStyle = r.fill; c.fillRect(x1, y1, w, h); }
+        c.strokeStyle = r.stroke || 'rgba(0,0,0,0.4)'; c.lineWidth = Math.max(1, Math.round(s.verticalPixelRatio));
+        c.setLineDash(r.dash ? [6 * s.verticalPixelRatio, 4 * s.verticalPixelRatio] : []);
+        c.strokeRect(x1 + 0.5, y1 + 0.5, w, h);
+        if (r.label) { c.fillStyle = r.stroke || '#444'; c.font = `${Math.round(11 * s.verticalPixelRatio)}px system-ui, sans-serif`; c.fillText(r.label, x1 + 4 * s.horizontalPixelRatio, y1 + 13 * s.verticalPixelRatio); }
+      });
+    } }) }];
+  }
+}
+
 /* One renderer per layer type: (ctx, layer) where ctx = { chart, candle, extra[], markers[] }. */
 const LAYERS = {
   zones: (c, L) => L.items.forEach(z => c.candle.attachPrimitive(new ZonePrimitive(z.lo, z.hi, z.color || 'rgba(31,79,216,0.15)'))),
+  rects: (c, L) => L.items.forEach(r => c.candle.attachPrimitive(new RectPrimitive(r, c.t0, c.t1))),
   hlines: (c, L) => L.items.forEach(h => c.candle.createPriceLine({
     price: h.price, color: h.color || '#1f4fd8', lineWidth: h.width || 1, lineStyle: STYLE[h.style] ?? STYLE.solid,
     axisLabelVisible: !!h.title, title: h.title || '' })),
@@ -118,7 +143,7 @@ function render(rebuildToggles = true) {
     vol.setData(v.bars.map(b => ({ time: b[0], value: b[5] })));
     extra.push(vol);
   }
-  const ctx = { chart, candle, extra, markers: [] }, problems = [];
+  const ctx = { chart, candle, extra, markers: [], t0: v.bars[0][0], t1: v.bars[v.bars.length - 1][0] }, problems = [];
   v.layers.forEach(L => {
     if (!enabled[L.id]) return;
     if (!LAYERS[L.type]) return problems.push(`layer "${L.id}": unknown type "${L.type}" (known: ${Object.keys(LAYERS).join(', ')})`);

@@ -131,8 +131,12 @@ pub(crate) fn detect(h: &[f64], l: &[f64], c: &[f64], cfg: &RangeCfg) -> Vec<Raw
             let d = if c[u] > hi + cfg.brk_atr * a[u] { 1 } else if c[u] < lo - cfg.brk_atr * a[u] { -1 } else { 0 };
             if d == 0 {
                 run = 0;
-                hi = hi.max(h[u]);
-                lo = lo.min(l[u]);
+                // only a close inside the band stretches it; letting the 0.5 ATR grace zone stretch it would
+                // ratchet the box down (or up) with a steady drift
+                if c[u] >= lo && c[u] <= hi {
+                    hi = hi.max(h[u]);
+                    lo = lo.min(l[u]);
+                }
             } else {
                 run = if d == dir { run + 1 } else { 1 };
                 dir = d;
@@ -289,6 +293,17 @@ mod tests {
             let want = full.iter().filter(|f| f.confirm.is_some_and(|x| x < t)).count();
             assert_eq!(pre.iter().filter(|b| b.confirm.is_some()).count(), want, "t={t}");
         }
+    }
+
+    #[test]
+    fn steady_drift_does_not_ratchet_the_box() {
+        let mut rng = Rng(11);
+        let mut c: Vec<f64> = (0..40).map(|_| 100.0 + 3.0 * (uniform(&mut rng) - 0.5)).collect();
+        c.extend((1..=60).map(|i| 100.0 - 0.4 * i as f64 + 1.0 * (uniform(&mut rng) - 0.5)));
+        let (h, l): (Vec<f64>, Vec<f64>) = (c.iter().map(|x| x + 0.8).collect(), c.iter().map(|x| x - 0.8).collect());
+        let r = detect(&h, &l, &c, &RangeCfg::default());
+        let b = r.first().expect("a box on the flat part");
+        assert!(b.confirm.is_some() && b.breakout == -1 && b.lo > 96.0 && b.end < 60, "{:?}", (b.start, b.end, b.confirm, b.lo, b.hi));
     }
 
     #[test]
