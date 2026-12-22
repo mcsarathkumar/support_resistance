@@ -151,7 +151,8 @@ function render(rebuildToggles = true) {
   });
   ctx.markers.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
   try { markersApi = LW.createSeriesMarkers(candle, ctx.markers); } catch (e) { problems.push('markers: ' + e.message); }
-  chart.timeScale().fitContent();
+  const nb = v.bars.length, fb = spec.focus;                      // optional "focus": initially show only the last N bars
+  if (fb && fb < nb) chart.timeScale().setVisibleLogicalRange({ from: nb - fb, to: nb + 3 }); else chart.timeScale().fitContent();
   $('info').textContent = v.info; $('note').textContent = v.note;
   if (problems.length) fail(problems.join('\n'));
 }

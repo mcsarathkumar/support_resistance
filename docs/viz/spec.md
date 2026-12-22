@@ -23,6 +23,8 @@ Open a spec:
 
 `time` is `"YYYY-MM-DD"` (daily) or a Unix timestamp in seconds (intraday). A sixth bar value adds a volume histogram.
 
+`focus` (optional number): initially show only the last N bars; scroll or zoom for the rest.
+
 ## Layers
 
 Every layer has `id` (stable key; the checkbox state is kept per id across views), `name` (toggle label), `type`, `items`, and optional `default` (false = start hidden) and `swatch` (toggle colour).
