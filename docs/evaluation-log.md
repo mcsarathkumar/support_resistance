@@ -58,3 +58,19 @@ Selection caveat: about 25 definitions and 90 parameter sets were screened; some
 No level definition tested yields a practically useful edge. The single most credible effect is round numbers at about +0.5 percentage point of bounce probability (statistically detectable only with 300 symbols); a trader cannot use that. Zones from pivot clusters, trendlines, volume nodes, Donchian levels and higher-timeframe pivots are indistinguishable from distance-matched random levels out-of-sample. Trendlines near price break more often than random levels.
 
 Consequences for the package: describe it as a structural level finder (what and where), not a predictor. Remove or rename the "score" (touch count has no predictive value). Do not market trendlines as support/resistance that "hold".
+
+---
+# Round 3: RELIANCE + HDFCBANK (hourly, 60minute bars), mathematical models
+
+Tools: `tools/exp_round.py`, `tools/placebo.py`, `tools/exp_modes.py`, `tools/control_modes.py`. With only 2 symbols the bootstrap resamples **time blocks** (`block=` in `evaluate_gen`), not symbols (the symbol bootstrap gave degenerate CIs).
+
+**Evaluator calibration (placebo).** Random "real" levels should score 0. Measured: daily +0.0024, hourly +0.0016. So the metric has a ~+0.002 positive bias; earlier lifts below ~+0.005 are indistinguishable from zero (this includes the 300-symbol round-number result +0.005).
+
+**Decimal round-number classes** (multiples of 1000/500/100/50/10/5/1 INR, exclusive classes): coarse classes have 20-270 observations (noise; x100 flips from +0.001 train to +0.061 test). Integer-rupee class: +0.006 train, +0.009 test, tiny and only marginally above bias after testing 14 class/split combinations.
+
+**Persistence swings + density modes + random-walk null p-value** (zigzag swings at 1.5/3 ATR, Gaussian kernel 0.5 ATR, block-bootstrap null of the strongest-mode statistic, alpha 0.1): **zero significant modes** on either stock at either scale; the non-significant modes have lift +0.001..+0.010 with CIs spanning 0.
+Positive/negative control (synthetic reflected walk, walls 3/5/8 points apart vs free walk, sigma 0.6, 500-bar window): detection 10/10, 8/10, 6/10 vs 1/10 false positive. So the test has power for tight barriers and is calibrated on pure noise; it also reports that RELIANCE/HDFCBANK contain no clustering of swing prices beyond what volatility-matched random walks produce.
+Caveat: zero hits in several hundred real windows is below the nominal 10% false-positive rate, so the null is probably conservative on real data (fat tails / vol clustering), which lowers power.
+
+## Where this leaves the package
+No tuned configuration exists to ship: there is no detectable level effect to tune toward on these two stocks, on the held-out symbols, or in the placebo-corrected round-number test.
