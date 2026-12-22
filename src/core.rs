@@ -12,6 +12,8 @@ pub struct Config {
     pub zone_width: f64,
     /// Drop levels whose last touch is older than this many bars.
     pub max_age: usize,
+    /// Min bars between a trendline's first and last touch.
+    pub min_span: usize,
     /// Drop trendlines that end further than this many ATRs from the last close.
     pub max_dist: f64,
     /// Minimum pivots in a zone / touches on a trendline.
@@ -24,7 +26,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { k: 3, atr_n: 14, tol: 0.5, zone_width: 1.0, max_age: 250, max_dist: 10.0, min_touches: 3, max_levels: 5, log: false }
+        Config { k: 3, atr_n: 14, tol: 0.5, zone_width: 1.0, max_age: 250, max_dist: 5.0, min_span: 50, min_touches: 3, max_levels: 5, log: false }
     }
 }
 
@@ -186,7 +188,8 @@ fn lines(p: &[Pivot], c: &[f64], a: &[f64], cfg: &Config) -> Vec<Line> {
         let mut found: Vec<Line> = vec![];
         let mut mb: Vec<(f64, f64)> = vec![]; // (slope, intercept) of accepted lines
         for (t, _, _) in cands {
-            if kept.iter().any(|k| t.iter().all(|q| k.contains(q))) {
+            // two shared pivots define the same line: keep only the best-scored one
+            if kept.iter().any(|k| t.iter().filter(|q| k.contains(q)).count() >= 2) {
                 continue;
             }
             // Theil-Sen refit through the touching pivots
@@ -200,7 +203,7 @@ fn lines(p: &[Pivot], c: &[f64], a: &[f64], cfg: &Config) -> Vec<Line> {
             let m = median(&mut slopes);
             let b = median(&mut pts.iter().map(|(x, y)| y - m * x).collect::<Vec<_>>());
             let (x0, x1) = (ps[t[0]].x, ps[*t.last().unwrap()].x);
-            if x1 + cfg.max_age < n || (b + m * (n - 1) as f64 - c[n - 1]).abs() > cfg.max_dist * a[n - 1] {
+            if x1 - x0 < cfg.min_span || x1 + cfg.max_age < n || (b + m * (n - 1) as f64 - c[n - 1]).abs() > cfg.max_dist * a[n - 1] {
                 continue;
             }
             // near-duplicate: same value at the last bar and at the older line's start
