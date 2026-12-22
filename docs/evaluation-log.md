@@ -128,3 +128,19 @@ Accumulation vs Distribution: 90 closed boxes over the same symbols (500-bar chu
 Take-aways: the screened output is sparse and honest (HDFCBANK latest bar: one zone, one range, no lines; RELIANCE: nothing). The accumulation / distribution reading is descriptive. Known limits: single pivot scale; p-values assume exchangeable returns (volatility clustering is ignored); the box start is the first qualifying 30-bar window, not the true start; role reversal (a broken zone becoming the opposite side) is not modelled.
 
 Environment note: on this machine a stripped `--release` build of the extension fails to load ("mis-aligned LINKEDIT string pool", a linker issue); `CARGO_PROFILE_RELEASE_DEBUG=1 maturin develop --release` works. Check `maturin build` wheels before publishing.
+
+---
+# Round 7: how many candles are needed (lookback 200 vs 500) and multi-timeframe use
+
+`lookback` is now a parameter of `find_levels` / `find_ranges` (default 500). Planted structure (reflected-walk walls, 60 seeds per cell) and random-walk false positives, significant-zone / line detection rate:
+
+| bars | zone, wall width 3 | zone, width 5 | sloped channel (line) | FP zone | FP line |
+|---|---|---|---|---|---|
+| 120 | 0.98 | 0.68 | 0.85 | 0.05 | 0.03 |
+| 200 | 1.00 | 0.93 | 1.00 | 0.02 | 0.03 |
+| 300 | 1.00 | 1.00 | 1.00 | 0.10 | 0.00 |
+| 500 | 1.00 | 1.00 | 1.00 | 0.03 | 0.00 |
+
+So 200 bars suffice for well-formed structure at nominal error; wide or weak structure needs ~300. Real data, 80 symbols per timeframe, share with any significant object, real vs shuffled surrogate: daily, 60m and 15m are indistinguishable from the surrogate at both 200 and 500 bars (all within noise of 5%). 5-minute at 500 bars is the one exception (zones 10% vs 0%, ranges 14% vs 3%), at 200 bars it is not (6% vs 3%, 16% vs 11%); small sample, not verified for data artifacts, not claimed.
+
+Decision: each timeframe is analysed on its last 200 bars (5m about 2.7 sessions, 15m about 8, 60m about 7 weeks, daily about 10 months); the coarse timeframes supply the calendar span the fine ones lack. Zero-volume bars (frozen placeholders in the 5-minute data) are dropped before analysis. Multi-timeframe view: significant zones are rare, so the viewer projects every alive zone of a coarser timeframe onto finer charts and marks regions where zones of 2+ timeframes overlap, labelled with each timeframe's p-value. Overlap is a descriptive coincidence; no joint significance is computed (the windows are nested, so p-values are not independent).

@@ -11,10 +11,10 @@ mod py {
     use pyo3::prelude::*;
     use pyo3::types::PyDict;
 
-    /// find_levels(high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=5.0, min_span=50, zone_touches=3, min_touches=3, max_levels=3, log=False, alpha=0.05, nsim=200, seed=0)
+    /// find_levels(high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=5.0, min_span=50, zone_touches=3, min_touches=3, max_levels=3, log=False, alpha=0.05, nsim=200, seed=0, lookback=500)
     /// -> {"zones": {column: ndarray}, "lines": {column: ndarray}}
     #[pyfunction]
-    #[pyo3(signature = (high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=5.0, min_span=50, zone_touches=3, min_touches=3, max_levels=3, log=false, alpha=0.05, nsim=200, seed=0))]
+    #[pyo3(signature = (high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=5.0, min_span=50, zone_touches=3, min_touches=3, max_levels=3, log=false, alpha=0.05, nsim=200, seed=0, lookback=500))]
     #[allow(clippy::too_many_arguments)]
     fn find_levels<'py>(
         py: Python<'py>,
@@ -35,8 +35,9 @@ mod py {
         alpha: f64,
         nsim: usize,
         seed: u64,
+        lookback: usize,
     ) -> PyResult<Bound<'py, PyDict>> {
-        let cfg = Config { k, atr_n, tol, zone_width, max_age, max_dist, min_span, zone_touches, min_touches, max_levels, log, alpha, nsim, seed, ..Config::default() };
+        let cfg = Config { k, atr_n, tol, zone_width, max_age, max_dist, min_span, zone_touches, min_touches, max_levels, log, alpha, nsim, seed, lookback, ..Config::default() };
         let r = run(high.as_slice()?, low.as_slice()?, close.as_slice()?, &cfg).map_err(PyValueError::new_err)?;
 
         let z = PyDict::new(py);
@@ -132,7 +133,7 @@ mod py {
     /// -> trading boxes: start/end/confirm(-1 while open)/breakout(1,-1,0) arrays, lo/hi/cmf/cmf_p/drift/width_atr/p arrays,
     /// kind list: Accumulation / Distribution / Range. Only boxes with p <= alpha are returned.
     #[pyfunction]
-    #[pyo3(signature = (high, low, close, volume, alpha=0.05, nsim=200, seed=0))]
+    #[pyo3(signature = (high, low, close, volume, alpha=0.05, nsim=200, seed=0, lookback=500))]
     fn find_ranges<'py>(
         py: Python<'py>,
         high: PyReadonlyArray1<'py, f64>,
@@ -142,8 +143,9 @@ mod py {
         alpha: f64,
         nsim: usize,
         seed: u64,
+        lookback: usize,
     ) -> PyResult<Bound<'py, PyDict>> {
-        let cfg = crate::ranges::RangeCfg { alpha, nsim, seed, ..Default::default() };
+        let cfg = crate::ranges::RangeCfg { alpha, nsim, seed, lookback, ..Default::default() };
         let r = crate::ranges::find_ranges(high.as_slice()?, low.as_slice()?, close.as_slice()?, volume.as_slice()?, &cfg).map_err(PyValueError::new_err)?;
         let out = PyDict::new(py);
         let u = |f: fn(&crate::ranges::Range) -> u64| r.iter().map(f).collect::<Vec<_>>().into_pyarray(py);
