@@ -74,3 +74,20 @@ Caveat: zero hits in several hundred real windows is below the nominal 10% false
 
 ## Where this leaves the package
 No tuned configuration exists to ship: there is no detectable level effect to tune toward on these two stocks, on the held-out symbols, or in the placebo-corrected round-number test.
+
+---
+# Round 4: Rust port, evaluated on the shipped code
+
+`find_modes` (persistence swings + density modes + block-bootstrap null p-value) is in Rust (`src/modes.rs`) with tests: zigzag alternation, determinism, input validation, and a statistical control (reflecting walls 3 points apart detected >= 8/10, free walk false positives <= 3/10). The evaluator now calls the Rust function (`tools/exp_modes_rust.py`).
+
+| Test | Result |
+|---|---|
+| RELIANCE + HDFCBANK hourly | zero significant modes (matches the Python prototype); non-significant lift +0.021 [-0.000,+0.043] train, +0.001 test |
+| 200 symbols daily (100 train, 100 held-out), p <= 0.1 | only 28 / 13 significant modes (about 0.2% of modes: the null is very conservative on real data); non-significant lift -0.000 train, +0.004 test |
+| Dose-response by p bucket, 100 symbols | train +0.044 / +0.002 / -0.001 for p<=0.3 / mid / >0.7; test +0.017 / +0.011 / +0.005; monotone but every CI spans 0 |
+| **Pre-declared decisive test**, p <= 0.3, 300 symbols, all bars | **+0.0039 [-0.0157,+0.0226]**, n=1,215; no effect |
+
+The train-split dose-response trend did not replicate at scale. Evaluator placebo bias is about +0.002.
+
+## Status
+Across detectors (pivot clusters, trendlines, volume nodes, round numbers, Donchian, higher-timeframe pivots, significance-tested modes) and all validation splits, no out-of-sample bounce edge beyond placebo noise was found on NSE equities at daily/hourly resolution. The Rust package is a structural level finder; it should not be presented as predictive.
