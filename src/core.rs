@@ -74,7 +74,7 @@ struct Pivot {
 }
 
 /// Simple mean true range over the last `n` bars (no Wilder smoothing).
-fn atr(h: &[f64], l: &[f64], c: &[f64], n: usize) -> Vec<f64> {
+pub(crate) fn atr(h: &[f64], l: &[f64], c: &[f64], n: usize) -> Vec<f64> {
     let tr: Vec<f64> = (0..h.len())
         .map(|i| {
             let r = h[i] - l[i];

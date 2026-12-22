@@ -1,4 +1,5 @@
 pub mod core;
+pub mod modes;
 
 #[cfg(feature = "python")]
 mod py {
@@ -59,8 +60,34 @@ mod py {
         Ok(out)
     }
 
+    /// find_modes(high, low, close, theta_atr=2.0, bw_atr=0.5, last_n=500, nsim=30, seed=0)
+    /// -> {"price", "strength", "p"} arrays: density modes of swing prices with a random-walk-null p-value.
+    #[pyfunction]
+    #[pyo3(signature = (high, low, close, theta_atr=2.0, bw_atr=0.5, last_n=500, nsim=30, seed=0))]
+    #[allow(clippy::too_many_arguments)]
+    fn find_modes<'py>(
+        py: Python<'py>,
+        high: PyReadonlyArray1<'py, f64>,
+        low: PyReadonlyArray1<'py, f64>,
+        close: PyReadonlyArray1<'py, f64>,
+        theta_atr: f64,
+        bw_atr: f64,
+        last_n: usize,
+        nsim: usize,
+        seed: u64,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let cfg = crate::modes::ModeCfg { theta_atr, bw_atr, last_n, nsim, seed };
+        let m = crate::modes::find_modes(high.as_slice()?, low.as_slice()?, close.as_slice()?, &cfg).map_err(PyValueError::new_err)?;
+        let out = PyDict::new(py);
+        out.set_item("price", m.iter().map(|v| v.price).collect::<Vec<_>>().into_pyarray(py))?;
+        out.set_item("strength", m.iter().map(|v| v.strength).collect::<Vec<_>>().into_pyarray(py))?;
+        out.set_item("p", m.iter().map(|v| v.p).collect::<Vec<_>>().into_pyarray(py))?;
+        Ok(out)
+    }
+
     #[pymodule]
     fn support_resistance(m: &Bound<'_, PyModule>) -> PyResult<()> {
-        m.add_function(wrap_pyfunction!(find_levels, m)?)
+        m.add_function(wrap_pyfunction!(find_levels, m)?)?;
+        m.add_function(wrap_pyfunction!(find_modes, m)?)
     }
 }
