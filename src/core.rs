@@ -6,8 +6,14 @@ pub struct Config {
     pub k: usize,
     /// Bars in the simple-ATR average.
     pub atr_n: usize,
-    /// Tolerance in ATRs: cluster gap and trendline touch distance.
+    /// Tolerance in ATRs: trendline touch distance and duplicate-line distance.
     pub tol: f64,
+    /// Max zone span in ATRs (a zone never grows wider than this before padding).
+    pub zone_width: f64,
+    /// Drop levels whose last touch is older than this many bars.
+    pub max_age: usize,
+    /// Drop trendlines that end further than this many ATRs from the last close.
+    pub max_dist: f64,
     /// Minimum pivots in a zone / touches on a trendline.
     pub min_touches: usize,
     /// Cap per output kind (zones, support lines, resistance lines).
@@ -18,7 +24,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { k: 3, atr_n: 14, tol: 0.5, min_touches: 3, max_levels: 10, log: false }
+        Config { k: 3, atr_n: 14, tol: 0.5, zone_width: 1.0, max_age: 250, max_dist: 10.0, min_touches: 3, max_levels: 5, log: false }
     }
 }
 
@@ -119,13 +125,13 @@ fn zones(p: &[Pivot], a: &[f64], last_close: f64, cfg: &Config) -> Vec<Zone> {
     let mut out = vec![];
     let mut i = 0;
     while i < s.len() {
-        // shortcut: gap-chaining can bridge a wide span; switch to KDE if zones look too fat
+        // span cap from the cluster's lowest pivot: gap-chaining merged whole ranges into one band
         let mut j = i + 1;
-        while j < s.len() && s[j].y - s[j - 1].y <= cfg.tol * (a[s[j].x] + a[s[j - 1].x]) / 2.0 {
+        while j < s.len() && s[j].y - s[i].y <= cfg.zone_width * a[s[i].x] {
             j += 1;
         }
         let g = &s[i..j];
-        if g.len() >= cfg.min_touches {
+        if g.len() >= cfg.min_touches && g.iter().any(|q| q.x + cfg.max_age >= n) {
             let pad = 0.25 * g.iter().map(|q| a[q.x]).sum::<f64>() / g.len() as f64;
             let (lo, hi) = (g[0].y - pad, g[g.len() - 1].y + pad);
             out.push(Zone {
@@ -177,7 +183,8 @@ fn lines(p: &[Pivot], c: &[f64], a: &[f64], cfg: &Config) -> Vec<Line> {
         // most touches first; drop candidates whose touches are a subset of a kept one
         cands.sort_by(|u, v| v.0.len().cmp(&u.0.len()));
         let mut kept: Vec<Vec<usize>> = vec![];
-        let mut found = vec![];
+        let mut found: Vec<Line> = vec![];
+        let mut mb: Vec<(f64, f64)> = vec![]; // (slope, intercept) of accepted lines
         for (t, _, _) in cands {
             if kept.iter().any(|k| t.iter().all(|q| k.contains(q))) {
                 continue;
@@ -193,6 +200,18 @@ fn lines(p: &[Pivot], c: &[f64], a: &[f64], cfg: &Config) -> Vec<Line> {
             let m = median(&mut slopes);
             let b = median(&mut pts.iter().map(|(x, y)| y - m * x).collect::<Vec<_>>());
             let (x0, x1) = (ps[t[0]].x, ps[*t.last().unwrap()].x);
+            if x1 + cfg.max_age < n || (b + m * (n - 1) as f64 - c[n - 1]).abs() > cfg.max_dist * a[n - 1] {
+                continue;
+            }
+            // near-duplicate: same value at the last bar and at the older line's start
+            let at = |q: &(f64, f64), x: f64| q.1 + q.0 * x;
+            if mb.iter().any(|q| {
+                (at(q, (n - 1) as f64) - (b + m * (n - 1) as f64)).abs() <= cfg.tol * a[n - 1]
+                    && (at(q, x1 as f64) - (b + m * x1 as f64)).abs() <= cfg.tol * a[x1]
+            }) {
+                continue;
+            }
+            mb.push((m, b));
             let back = |y: f64| if cfg.log { y.exp() } else { y };
             found.push(Line {
                 kind: if high { 1 } else { -1 },

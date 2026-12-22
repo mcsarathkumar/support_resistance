@@ -8,10 +8,10 @@ mod py {
     use pyo3::prelude::*;
     use pyo3::types::PyDict;
 
-    /// find_levels(high, low, close, k=3, atr_n=14, tol=0.5, min_touches=3, max_levels=10, log=False)
+    /// find_levels(high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=10.0, min_touches=3, max_levels=5, log=False)
     /// -> {"zones": {column: ndarray}, "lines": {column: ndarray}}
     #[pyfunction]
-    #[pyo3(signature = (high, low, close, k=3, atr_n=14, tol=0.5, min_touches=3, max_levels=10, log=false))]
+    #[pyo3(signature = (high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=10.0, min_touches=3, max_levels=5, log=false))]
     #[allow(clippy::too_many_arguments)]
     fn find_levels<'py>(
         py: Python<'py>,
@@ -21,11 +21,14 @@ mod py {
         k: usize,
         atr_n: usize,
         tol: f64,
+        zone_width: f64,
+        max_age: usize,
+        max_dist: f64,
         min_touches: usize,
         max_levels: usize,
         log: bool,
     ) -> PyResult<Bound<'py, PyDict>> {
-        let cfg = Config { k, atr_n, tol, min_touches, max_levels, log };
+        let cfg = Config { k, atr_n, tol, zone_width, max_age, max_dist, min_touches, max_levels, log };
         let r = run(high.as_slice()?, low.as_slice()?, close.as_slice()?, &cfg).map_err(PyValueError::new_err)?;
 
         let z = PyDict::new(py);
