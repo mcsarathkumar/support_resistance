@@ -50,11 +50,13 @@ pub struct Config {
     pub sweep_atr: f64,
     /// Also emit zones from confirmed HL/LH swings and broken (BOS) levels, merged into overlapping pivot zones.
     pub structure: bool,
+    /// Null model keeps the volatility path (clustering, time-of-day pattern); false = iid bootstrap.
+    pub vol_null: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { k: 3, atr_n: 14, tol: 0.5, zone_width: 1.0, max_age: 250, max_dist: 5.0, min_span: 50, zone_touches: 3, min_touches: 3, max_levels: 3, log: false, touch_tol: 0.25, touch_gap: 10, max_slope: 0.1, spread: 0.6, alpha: 0.05, nsim: 200, seed: 0, lookback: 500, follow: 3, window: 10, sweep_atr: 0.5, structure: false }
+        Config { k: 3, atr_n: 14, tol: 0.5, zone_width: 1.0, max_age: 250, max_dist: 5.0, min_span: 50, zone_touches: 3, min_touches: 3, max_levels: 3, log: false, touch_tol: 0.25, touch_gap: 10, max_slope: 0.1, spread: 0.6, alpha: 0.05, nsim: 200, seed: 0, lookback: 500, follow: 3, window: 10, sweep_atr: 0.5, structure: false, vol_null: true }
     }
 }
 
@@ -245,7 +247,7 @@ fn null_max_zone_touches(h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> Vec<u
     let mut rng = Rng(cfg.seed);
     let mut v: Vec<usize> = (0..cfg.nsim)
         .map(|_| {
-            let (hh, ll, cc) = resample(h, l, c, &mut rng);
+            let (hh, ll, cc) = resample(h, l, c, &mut rng, cfg.vol_null);
             let (a, p) = (atr(&hh, &ll, &cc, cfg.atr_n), pivots(&hh, &ll, cfg.k));
             clusters(&p, &a, &cc, cfg).iter().map(|k| k.t.len()).max().unwrap_or(0)
         })
@@ -413,20 +415,40 @@ fn line_inputs(h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> (Vec<Pivot>, Ve
     }
 }
 
-/// Shuffle of the bars' log-returns (with each bar's shape): a random walk with the same return distribution,
-/// drift and bar ranges but no serial structure. Blocks longer than 1 would keep short-range mean reversion
-/// and so make ranges and levels look unremarkable; the null should be a plain random walk.
-pub(crate) fn resample(h: &[f64], l: &[f64], c: &[f64], rng: &mut Rng) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+/// Null path: a bootstrap of the bars with their volatility path kept. Each bar's log-return and wick shape are
+/// divided by the local volatility (centred RMS of returns over `VOL_WIN` bars), resampled with replacement, and
+/// multiplied back by the volatility at the target bar. This keeps volatility clustering and time-of-day
+/// seasonality (an iid shuffle destroys both, which made ordinary clustered data look "structured") and removes
+/// everything else, so it is still a random walk with no levels. `vol = false` gives the old iid bootstrap.
+const VOL_WIN: usize = 20;
+pub(crate) fn resample(h: &[f64], l: &[f64], c: &[f64], rng: &mut Rng, vol: bool) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     let n = c.len();
     let m = n - 1;
     let bar = |i: usize| ((c[i] / c[i - 1]).ln(), (h[i] / c[i]).ln(), (l[i] / c[i]).ln());
+    // sig[i], i in 1..n: centred RMS of returns (cumulative sums keep it O(n)); flat 1.0 for the iid null
+    let mut sig = vec![1.0; n];
+    if vol {
+        let mut cum = vec![0.0; n + 1];
+        for i in 1..n {
+            let r = bar(i).0;
+            cum[i + 1] = cum[i] + r * r;
+        }
+        let global = (cum[n] / m as f64).sqrt().max(1e-12);
+        for (i, s) in sig.iter_mut().enumerate().skip(1) {
+            let (a, b) = (i.saturating_sub(VOL_WIN / 2).max(1), (i + VOL_WIN / 2).min(n - 1));
+            *s = if b + 1 - a >= 5 { ((cum[b + 1] - cum[a]) / (b + 1 - a) as f64).sqrt().max(1e-12) } else { global };
+        }
+    }
     let (mut hh, mut ll, mut cc) = (vec![h[0]], vec![l[0]], vec![c[0]]);
     while cc.len() < n {
-        let (r, uh, ul) = bar(1 + rng.below(m));
-        let nc = cc[cc.len() - 1] * r.exp();
+        let j = cc.len();
+        let k = 1 + rng.below(m);
+        let (r, uh, ul) = bar(k);
+        let f = sig[j] / sig[k];
+        let nc = cc[j - 1] * (r * f).exp();
         cc.push(nc);
-        hh.push(nc * uh.exp());
-        ll.push(nc * ul.exp());
+        hh.push(nc * (uh * f).exp());
+        ll.push(nc * (ul * f).exp());
     }
     (hh, ll, cc)
 }
@@ -436,7 +458,7 @@ fn null_max_touches(h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> [Vec<usize
     let mut rng = Rng(cfg.seed);
     let (mut res, mut sup) = (vec![], vec![]);
     for _ in 0..cfg.nsim {
-        let (hh, ll, cc) = resample(h, l, c, &mut rng);
+        let (hh, ll, cc) = resample(h, l, c, &mut rng, cfg.vol_null);
         let (p, fc, fa) = line_inputs(&hh, &ll, &cc, cfg);
         for (high, dst) in [(true, &mut res), (false, &mut sup)] {
             let ps: Vec<Pivot> = p.iter().copied().filter(|q| q.high == high).collect();

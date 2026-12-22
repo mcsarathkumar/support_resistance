@@ -13,13 +13,14 @@ mod py {
     use pyo3::prelude::*;
     use pyo3::types::PyDict;
 
-    /// find_levels(high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=5.0, min_span=50, zone_touches=3, min_touches=3, max_levels=3, log=False, alpha=0.05, nsim=200, seed=0, lookback=None, touch_tol=0.25, touch_gap=10, max_slope=0.1, spread=0.6, open=None, follow=3, window=10, sweep_atr=0.5, structure=False, timeframe=None, min_bars=None)
+    /// find_levels(high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=5.0, min_span=50, zone_touches=3, min_touches=3, max_levels=3, log=False, alpha=0.05, nsim=200, seed=0, lookback=None, touch_tol=0.25, touch_gap=10, max_slope=0.1, spread=0.6, open=None, follow=3, window=10, sweep_atr=0.5, structure=False, timeframe=None, min_bars=None, vol_null=True)
+    /// vol_null: significance null keeps the volatility path (clustering, time-of-day); False = iid bootstrap (old behaviour).
     /// Candle counts: lookback=None uses recommended_bars(timeframe)['detect'] (500 if timeframe is unknown); fewer than min_bars supplied candles raises ValueError (default: the timeframe's minimum, else 120; pass 0 to disable).
     /// open: optional bar opens (else each bar is assumed to open at the previous close; only wick/body measures use it).
     /// timeframe: label echoed on every zone. structure=True adds HL/LH/BOS zones. Zone extras: defends, source, wick, rejection, core_lo/hi, last_tested, reversal, reversal_bar, status, class, id; top-level "sweeps" {zone index, bar} lists pokes-and-closes-back.
     /// -> {"zones": {column: ndarray}, "lines": {column: ndarray}}
     #[pyfunction]
-    #[pyo3(signature = (high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=5.0, min_span=50, zone_touches=3, min_touches=3, max_levels=3, log=false, alpha=0.05, nsim=200, seed=0, lookback=None, touch_tol=0.25, touch_gap=10, max_slope=0.1, spread=0.6, open=None, follow=3, window=10, sweep_atr=0.5, structure=false, timeframe=None, min_bars=None))]
+    #[pyo3(signature = (high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=5.0, min_span=50, zone_touches=3, min_touches=3, max_levels=3, log=false, alpha=0.05, nsim=200, seed=0, lookback=None, touch_tol=0.25, touch_gap=10, max_slope=0.1, spread=0.6, open=None, follow=3, window=10, sweep_atr=0.5, structure=false, timeframe=None, min_bars=None, vol_null=true))]
     #[allow(clippy::too_many_arguments)]
     fn find_levels<'py>(
         py: Python<'py>,
@@ -52,6 +53,7 @@ mod py {
         structure: bool,
         timeframe: Option<String>,
         min_bars: Option<usize>,
+        vol_null: bool,
     ) -> PyResult<Bound<'py, PyDict>> {
         let tf = timeframe.as_deref().and_then(rec);
         let lookback = lookback.unwrap_or_else(|| tf.map_or(500, |t| t.1));
@@ -59,7 +61,7 @@ mod py {
         if close.len()? < need {
             return Err(PyValueError::new_err(format!("{} candles supplied, at least {need} needed for reliable detection (see recommended_bars); pass min_bars=0 to override", close.len()?)));
         }
-        let cfg = Config { follow, window, sweep_atr, structure, k, atr_n, tol, zone_width, max_age, max_dist, min_span, zone_touches, min_touches, max_levels, log, alpha, nsim, seed, lookback, touch_tol, touch_gap, max_slope, spread, ..Config::default() };
+        let cfg = Config { vol_null, follow, window, sweep_atr, structure, k, atr_n, tol, zone_width, max_age, max_dist, min_span, zone_touches, min_touches, max_levels, log, alpha, nsim, seed, lookback, touch_tol, touch_gap, max_slope, spread, ..Config::default() };
         let c = close.as_slice()?;
         let o: Vec<f64> = match &open {
             Some(v) => v.as_slice()?.to_vec(),

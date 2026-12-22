@@ -194,3 +194,11 @@ Results (zone-hit share, real vs vol-preserving shuffle):
 - Usefulness: 1352 candidate zones vs 2364 random bands, pooled. Bounce|reach +2.3 pts [-1.3, +6.0]; break|reach -3.8 pts [-6.6, -1.1] unmatched, **-2.7 [-5.5, +0.2] after matching distance and timeframe**; bounce +2.2 [-1.4, +6.0]. No detectable effect; effects of up to about 6 points cannot be excluded. Per window length cells (15-90 events) are too small to say anything (CIs +-15 pts).
 
 Conclusion: the data does not identify an "ideal" window length. The 200-bar floor comes only from the synthetic power test (below ~120 bars real planted levels are missed); nothing on real Nifty constituents favours any length, and there is no evidence that detected levels outperform random bands. Limitation: the vol-preserving shuffle is itself an unvalidated control (it produces more zone hits than the iid shuffle), so a better surrogate could change the margin; the usefulness test is underpowered for effects under ~6 points.
+
+# Round 11: volatility-aware null inside the detector
+
+`core::resample` now keeps the volatility path (each bar's return and wick shape divided by the centred 20-bar RMS return, bootstrapped, multiplied by the volatility at the target bar). `vol_null=False` restores the iid bootstrap. Ranges keep the iid null on purpose: a volatility-preserving null explains a tight box away as a low-vol spell (the planted-range tests fail otherwise).
+
+- GARCH(1,1) paths (400, alpha .12, beta .85, no levels): any-zone-or-line false positives **6.8% (iid null) -> 4.2% (volatility-aware)**; zones 4.0% -> 1.8%, lines 3.5% -> 3.2%. The old null was not badly broken on this process (standard error about 1 point); the improvement is modest.
+- Nifty 50 windows (round 10 design, 50 symbols, all window lengths): the p <= 0.05 gate now fires on **1.6% of real and 2.5% of volatility-shuffled windows** (was 4.0% / 5.4%), with no timeframe above 2.8%. The detector is now conservative rather than optimistic, and real data still does not exceed the shuffle.
+- Cost of the stricter null: fewer zones reach p <= 0.05, so the `p` shown is the more honest number and is meant to be read as a continuous score (viewer slider) instead of a pass/fail gate.

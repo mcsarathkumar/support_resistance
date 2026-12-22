@@ -2,6 +2,7 @@
 //! Everything is causal: a box opens when a window of bars qualifies, grows with the bars inside it,
 //! and closes `brk_bars` closes after price leaves it. The reading uses only the bars inside the box so far.
 
+// shortcut: ranges keep the iid null; a volatility-preserving null explains a tight box away as a low-vol spell. Revisit if ranges are used for inference.
 use crate::core::{atr, resample};
 use crate::modes::Rng;
 
@@ -192,7 +193,7 @@ pub fn find_ranges(h: &[f64], l: &[f64], c: &[f64], v: &[f64], cfg: &RangeCfg) -
     let mut rng = Rng(cfg.seed);
     let mut null: Vec<f64> = (0..cfg.nsim)
         .map(|_| {
-            let (hh, ll, cc) = resample(h, l, c, &mut rng);
+            let (hh, ll, cc) = resample(h, l, c, &mut rng, false);
             tightest(&hh, &ll, &cc, cfg)
         })
         .collect();
