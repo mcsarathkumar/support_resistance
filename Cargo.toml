@@ -1,0 +1,17 @@
+[package]
+name = "support_resistance"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[lib]
+name = "support_resistance"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# Python bindings are optional so `cargo test` runs without a Python link step.
+python = ["dep:pyo3", "dep:numpy"]
+
+[dependencies]
+pyo3 = { version = "0.30", features = ["abi3-py311", "extension-module"], optional = true }
+numpy = { version = "0.30", optional = true }
