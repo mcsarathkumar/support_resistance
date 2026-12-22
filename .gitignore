@@ -58,3 +58,6 @@ env/
 .vscode/
 .idea/
 *.swp
+
+# Valkey MCP server log
+valkey-mcp-server.log
