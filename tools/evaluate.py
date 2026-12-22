@@ -16,7 +16,7 @@ H, M, R = 40, 20, 1.0
 
 
 def load(sym, tf="1day"):
-    fs = sorted(glob.glob(f"{ROOT}/{sym}-EQ/{tf}/*.parquet"))
+    fs = sorted(glob.glob(f"{ROOT}/{sym}-EQ/{tf}/**/*.parquet", recursive=True))  # daily: year.parquet; intraday: year/month.parquet
     if not fs:
         return None
     d = pd.concat(pd.read_parquet(f) for f in fs)
@@ -91,7 +91,7 @@ def run_symbol(d, params, start, stop, step, rng, n_null=4):
                 else:
                     nb = lambda j, p=p, sl=sl: (p + sl * (j - (t - 1)) - 0.5 * a, p + sl * (j - (t - 1)) + 0.5 * a)
                 tch, b = outcome(h, l, c, t, nb, not up, a)
-                rows.append((kind, 0, tch, b, np.nan, np.nan, np.nan, np.nan))
+                rows.append((kind, 0, tch, b, ft['touches'], ft['age'], ft['dist'], ft['wid']))  # null carries the real level's features
     return pd.DataFrame(rows, columns=["kind", "real", "touched", "bounce", "touches", "age", "dist", "wid"])
 
 
