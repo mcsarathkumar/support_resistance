@@ -36,6 +36,8 @@ pub enum Trend {
     Contracting,
     /// An equal high or low is in play (range).
     Range,
+    /// Close broke the last confirmed swing against the trend (CHoCH); waiting for the next swing to decide.
+    Transition,
 }
 
 #[derive(Clone, Debug)]
@@ -110,6 +112,79 @@ pub fn structure(h: &[f64], l: &[f64], c: &[f64], cfg: &StructCfg) -> Result<Vec
     Ok(out)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Break {
+    /// Break of structure: a close beyond the last swing, in the trend's direction (or in a trendless state).
+    Bos,
+    /// Change of character: a close beyond the last swing, against the trend.
+    Choch,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Event {
+    pub bar: usize,
+    pub kind: Break,
+    /// True: close broke above the last confirmed high.
+    pub up: bool,
+    /// Price of the broken swing.
+    pub level: f64,
+}
+
+/// The running extreme after the last confirmed swing: not yet a swing, may still be exceeded.
+#[derive(Clone, Copy, Debug)]
+pub struct Provisional {
+    pub bar: usize,
+    pub price: f64,
+    pub high: bool,
+}
+
+pub struct Dynamics {
+    /// Trend state at every bar, using only bars <= that bar.
+    pub state: Vec<Trend>,
+    pub events: Vec<Event>,
+    pub provisional: Option<Provisional>,
+}
+
+/// Per-bar causal trend state: the confirmed-swing trend, overridden by `Transition` after a close
+/// breaks the last opposing swing (each swing can be broken once). Closes, not wicks, so one spike cannot flip it.
+pub fn dynamics(h: &[f64], l: &[f64], c: &[f64], cfg: &StructCfg) -> Result<Dynamics, String> {
+    let sw = structure(h, l, c, cfg)?;
+    let n = c.len();
+    let (mut k, mut base, mut transition) = (0, Trend::Unknown, false);
+    let (mut last_h, mut last_l): (Option<f64>, Option<f64>) = (None, None);
+    let (mut broke_h, mut broke_l) = (false, false);
+    let (mut state, mut events) = (Vec::with_capacity(n), Vec::new());
+    for t in 0..n {
+        while k < sw.len() && sw[k].confirm <= t {
+            let s = &sw[k];
+            if s.high { last_h = Some(s.price); broke_h = false } else { last_l = Some(s.price); broke_l = false }
+            base = s.trend;
+            transition = false;
+            k += 1;
+        }
+        if let Some(lv) = last_h.filter(|&v| !broke_h && c[t] > v) {
+            broke_h = true;
+            let kind = if base == Trend::Down { transition = true; Break::Choch } else { Break::Bos };
+            events.push(Event { bar: t, kind, up: true, level: lv });
+        }
+        if let Some(lv) = last_l.filter(|&v| !broke_l && c[t] < v) {
+            broke_l = true;
+            let kind = if base == Trend::Up { transition = true; Break::Choch } else { Break::Bos };
+            events.push(Event { bar: t, kind, up: false, level: lv });
+        }
+        state.push(if transition { Trend::Transition } else { base });
+    }
+    let provisional = sw.last().and_then(|s| {
+        let rest = s.bar + 1..n;
+        if s.high {
+            rest.min_by(|&a, &b| l[a].total_cmp(&l[b])).map(|i| Provisional { bar: i, price: l[i], high: false })
+        } else {
+            rest.max_by(|&a, &b| h[a].total_cmp(&h[b])).map(|i| Provisional { bar: i, price: h[i], high: true })
+        }
+    });
+    Ok(Dynamics { state, events, provisional })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,6 +250,34 @@ mod tests {
             assert!(pre.iter().zip(want).all(|(a, b)| a.bar == b.bar && a.label == b.label && a.trend == b.trend), "t={t}");
         }
         assert!(full.iter().all(|s| s.confirm > s.bar));
+    }
+
+    #[test]
+    fn rally_after_down_flips_to_transition_not_down() {
+        // Down staircase, then a rally through the last confirmed lower high with no 2-ATR pullback yet.
+        let (h, l, c) = path(&[160.0, 140.0, 150.0, 130.0, 140.0, 120.0, 130.0, 110.0, 120.0, 100.0, 125.0]);
+        let cfg = StructCfg::default();
+        let d = dynamics(&h, &l, &c, &cfg).unwrap();
+        let sw = structure(&h, &l, &c, &cfg).unwrap();
+        assert_eq!(sw.last().unwrap().trend, Trend::Down, "confirmed swings alone still say Down");
+        assert_eq!(*d.state.last().unwrap(), Trend::Transition);
+        assert!(d.events.iter().any(|e| e.kind == Break::Choch && e.up));
+        assert!(d.events.iter().any(|e| e.kind == Break::Bos && !e.up), "new lows in a downtrend are BOS");
+        assert!(d.provisional.is_some_and(|p| p.high));
+    }
+
+    #[test]
+    fn dynamics_has_no_lookahead() {
+        let (h, l, c) = path(&[100.0, 120.0, 105.0, 130.0, 110.0, 140.0, 118.0, 150.0, 120.0, 135.0, 100.0, 125.0]);
+        let cfg = StructCfg::default();
+        let full = dynamics(&h, &l, &c, &cfg).unwrap();
+        for t in 20..c.len() {
+            let pre = dynamics(&h[..t], &l[..t], &c[..t], &cfg).unwrap();
+            assert_eq!(pre.state[..], full.state[..t], "state t={t}");
+            let want: Vec<_> = full.events.iter().filter(|e| e.bar < t).map(|e| (e.bar, e.kind, e.up)).collect();
+            let got: Vec<_> = pre.events.iter().map(|e| (e.bar, e.kind, e.up)).collect();
+            assert_eq!(got, want, "events t={t}");
+        }
     }
 
     #[test]

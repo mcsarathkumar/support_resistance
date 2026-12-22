@@ -89,7 +89,8 @@ mod py {
     /// find_structure(high, low, close, theta_atr=2.0, atr_n=14, eq_atr=0.25)
     /// -> {"bar","price","is_high","confirm": ndarray, "label","trend": list[str]}
     /// label: First/HH/LH/EH (highs), First/HL/LL/EL (lows); trend after each swing:
-    /// Unknown/Up/Down/Expanding/Contracting/Range. `confirm` is the bar the swing became knowable.
+    /// Unknown/Up/Down/Expanding/Contracting/Range. `state` is the per-bar causal trend (adds Transition after a
+    /// close breaks the last opposing swing); event_* are BOS/CHoCH closes; `provisional` is the unconfirmed extreme. `confirm` is the bar the swing became knowable.
     #[pyfunction]
     #[pyo3(signature = (high, low, close, theta_atr=2.0, atr_n=14, eq_atr=0.25))]
     fn find_structure<'py>(
@@ -110,6 +111,14 @@ mod py {
         out.set_item("confirm", s.iter().map(|v| v.confirm as u64).collect::<Vec<_>>().into_pyarray(py))?;
         out.set_item("label", s.iter().map(|v| format!("{:?}", v.label)).collect::<Vec<_>>())?;
         out.set_item("trend", s.iter().map(|v| format!("{:?}", v.trend)).collect::<Vec<_>>())?;
+        let d = crate::structure::dynamics(high.as_slice()?, low.as_slice()?, close.as_slice()?, &cfg).map_err(PyValueError::new_err)?;
+        out.set_item("state", d.state.iter().map(|v| format!("{:?}", v)).collect::<Vec<_>>())?;
+        out.set_item("event_bar", d.events.iter().map(|e| e.bar as u64).collect::<Vec<_>>().into_pyarray(py))?;
+        out.set_item("event_kind", d.events.iter().map(|e| format!("{:?}", e.kind)).collect::<Vec<_>>())?;
+        out.set_item("event_up", d.events.iter().map(|e| e.up).collect::<Vec<_>>().into_pyarray(py))?;
+        out.set_item("event_level", d.events.iter().map(|e| e.level).collect::<Vec<_>>().into_pyarray(py))?;
+        // unconfirmed running extreme after the last swing: (bar, price, is_high) or None
+        out.set_item("provisional", d.provisional.map(|p| (p.bar as u64, p.price, p.high)))?;
         Ok(out)
     }
 
