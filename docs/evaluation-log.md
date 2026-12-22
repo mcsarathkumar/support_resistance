@@ -160,7 +160,7 @@ Walk-forward: every 25 bars from bar 300, run `find_levels` on the prefix only (
 
 Permutation test, rejection top half minus bottom half: +3.4 points, p = 0.39. **No predictive value found for rejection, wick share, touch count or p.** More touches did slightly worse, which agrees with the doc's warning that heavy testing is not strength. Events overlap in time and symbol, so the intervals are optimistic. Role-reversal (flip) outcomes were not evaluated: too few events in daily data to say anything; they are descriptive.
 
-# Round 9: window length on the 50 Nifty constituents (scratch `nifty_window.py`)
+# Round 9: window length on the 50 Nifty constituents (scratch `nifty_window.py`) - SUPERSEDED by round 10, did not replicate
 
 Each symbol's last bars per timeframe (daily, 60m, 15m, 5m, 1m); windows of different length ending at 3 points per symbol; default `find_levels` (p <= 0.05 gate, nsim 100). Each real window is compared with 2 shuffled copies (same bar returns and shapes, order destroyed). n = 150 real / 300 shuffled windows per cell, so one standard error of the excess is about 2 points; end points overlap, so independence is optimistic. An independent JavaScript recomputation in Chrome from the raw CSV reproduced every cell.
 
@@ -181,3 +181,16 @@ Findings
 - **Daily and 15m: no detectable structure beyond chance at any window.** Window length cannot be tuned there; 60 bars is simply too short for power (synthetic test), 250 is the floor, but nothing on real data favours any length.
 - **Intraday fine timeframes carry the only signal:** 1m peaks at one session (375), and the excess is gone at 750+ (levels from earlier sessions are stale); 5m is best at 375-750; 60m at 125-250.
 - Caveats: 25 cells, so about one |z| > 2 cell is expected by chance; five positive cells above 2, none negative, all intraday, is coherent but not conclusive. This measures whether structure exists, not whether levels pay off (round 8: they do not).
+
+# Round 10: the stricter re-test of round 9 (scratch `nifty_v2.py`, `v2_analyze.py`)
+
+Changes to round 9: (1) control = **volatility-path-preserving shuffle** (each bar scaled by its centred 20-bar RMS, standardised returns and wick shapes shuffled, rescaled by the original vol path: keeps volatility clustering and the time-of-day pattern, removes order); (2) **non-overlapping** windows (up to 8 per symbol and length, 250-350 windows per cell); (3) inference by **sign-flip permutation over symbols** (symbol = cluster), with the **max over window lengths** as the statistic, so picking the best window is paid for; (4) **holdout**: choose the best window on a random half of the symbols, measure on the other half, 500 splits; (5) a usefulness test: candidate zones (no p gate) vs 3 random same-width bands per zone on the same side, real forward bars (reach within 20 bars, then bounce/break as in round 8), cluster bootstrap over symbols.
+
+Results (zone-hit share, real vs vol-preserving shuffle):
+- **No window length in any timeframe shows structure beyond the shuffle.** Any-window test p = 0.82 (1d), 0.59 (60m), 0.98 (15m), 0.99 (5m), 0.32 (1m); none survives (Bonferroni x5 all 1.0). Most cells are negative: real prices produce *fewer* significant zones than the vol-preserving shuffle.
+- Round 9's peaks (1m 375: +8.0 pts, 5m 375: +6.7 pts) are gone (1m 375: -3.1, 5m 375: -3.3). They came from volatility clustering and intraday seasonality, which the iid shuffle destroyed. **Do not use the round 9 window recommendations.**
+- Holdout: chosen-on-half excess on the other half is negative for 1d, 60m, 15m, 5m (-0.9, -0.2, -1.8, -3.0 pts) and +1.7 for 1m (positive in 86% of splits, but the full any-window test is p = 0.32).
+- Calibration finding: the p <= 0.05 gate fires on 5.4% of vol-preserving shuffles pooled (up to 9.9% for 1m 375, 8.1% for 60m 300) versus 4.0% of real windows. The detector's internal iid null is therefore roughly calibrated on average but optimistic under volatility clustering at some lengths.
+- Usefulness: 1352 candidate zones vs 2364 random bands, pooled. Bounce|reach +2.3 pts [-1.3, +6.0]; break|reach -3.8 pts [-6.6, -1.1] unmatched, **-2.7 [-5.5, +0.2] after matching distance and timeframe**; bounce +2.2 [-1.4, +6.0]. No detectable effect; effects of up to about 6 points cannot be excluded. Per window length cells (15-90 events) are too small to say anything (CIs +-15 pts).
+
+Conclusion: the data does not identify an "ideal" window length. The 200-bar floor comes only from the synthetic power test (below ~120 bars real planted levels are missed); nothing on real Nifty constituents favours any length, and there is no evidence that detected levels outperform random bands. Limitation: the vol-preserving shuffle is itself an unvalidated control (it produces more zone hits than the iid shuffle), so a better surrogate could change the margin; the usefulness test is underpowered for effects under ~6 points.
