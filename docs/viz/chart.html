@@ -95,7 +95,7 @@ const LAYERS = {
   lines: (c, L) => L.items.forEach(l => {
     const s = c.chart.addSeries(LW.LineSeries, {
       color: l.color || '#a01010', lineWidth: l.width || 2, lineStyle: STYLE[l.style] ?? STYLE.solid,
-      priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+      priceLineVisible: false, lastValueVisible: !!l.title, title: l.title || '', crosshairMarkerVisible: false,
       autoscaleInfoProvider: () => null });                       // lines never stretch the price axis
     s.setData(l.points.map(p => ({ time: p[0], value: p[1] })).sort((a, b) => (a.time < b.time ? -1 : 1)));
     c.extra.push(s);

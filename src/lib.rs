@@ -11,10 +11,10 @@ mod py {
     use pyo3::prelude::*;
     use pyo3::types::PyDict;
 
-    /// find_levels(high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=5.0, min_span=50, zone_touches=3, min_touches=3, max_levels=3, log=False, alpha=0.05, nsim=200, seed=0, lookback=500)
+    /// find_levels(high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=5.0, min_span=50, zone_touches=3, min_touches=3, max_levels=3, log=False, alpha=0.05, nsim=200, seed=0, lookback=500, touch_tol=0.25, touch_gap=10, max_slope=0.1, spread=0.6)
     /// -> {"zones": {column: ndarray}, "lines": {column: ndarray}}
     #[pyfunction]
-    #[pyo3(signature = (high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=5.0, min_span=50, zone_touches=3, min_touches=3, max_levels=3, log=false, alpha=0.05, nsim=200, seed=0, lookback=500))]
+    #[pyo3(signature = (high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=5.0, min_span=50, zone_touches=3, min_touches=3, max_levels=3, log=false, alpha=0.05, nsim=200, seed=0, lookback=500, touch_tol=0.25, touch_gap=10, max_slope=0.1, spread=0.6))]
     #[allow(clippy::too_many_arguments)]
     fn find_levels<'py>(
         py: Python<'py>,
@@ -36,8 +36,12 @@ mod py {
         nsim: usize,
         seed: u64,
         lookback: usize,
+        touch_tol: f64,
+        touch_gap: usize,
+        max_slope: f64,
+        spread: f64,
     ) -> PyResult<Bound<'py, PyDict>> {
-        let cfg = Config { k, atr_n, tol, zone_width, max_age, max_dist, min_span, zone_touches, min_touches, max_levels, log, alpha, nsim, seed, lookback, ..Config::default() };
+        let cfg = Config { k, atr_n, tol, zone_width, max_age, max_dist, min_span, zone_touches, min_touches, max_levels, log, alpha, nsim, seed, lookback, touch_tol, touch_gap, max_slope, spread, ..Config::default() };
         let r = run(high.as_slice()?, low.as_slice()?, close.as_slice()?, &cfg).map_err(PyValueError::new_err)?;
 
         let z = PyDict::new(py);
