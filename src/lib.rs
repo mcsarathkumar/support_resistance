@@ -1,5 +1,6 @@
 pub mod core;
 pub mod modes;
+pub mod ranges;
 pub mod structure;
 
 #[cfg(feature = "python")]
@@ -127,10 +128,42 @@ mod py {
         Ok(out)
     }
 
+    /// find_ranges(high, low, close, volume, alpha=0.05, nsim=200, seed=0)
+    /// -> trading boxes: start/end/confirm(-1 while open)/breakout(1,-1,0) arrays, lo/hi/cmf/cmf_p/drift/width_atr/p arrays,
+    /// kind list: Accumulation / Distribution / Range. Only boxes with p <= alpha are returned.
+    #[pyfunction]
+    #[pyo3(signature = (high, low, close, volume, alpha=0.05, nsim=200, seed=0))]
+    fn find_ranges<'py>(
+        py: Python<'py>,
+        high: PyReadonlyArray1<'py, f64>,
+        low: PyReadonlyArray1<'py, f64>,
+        close: PyReadonlyArray1<'py, f64>,
+        volume: PyReadonlyArray1<'py, f64>,
+        alpha: f64,
+        nsim: usize,
+        seed: u64,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let cfg = crate::ranges::RangeCfg { alpha, nsim, seed, ..Default::default() };
+        let r = crate::ranges::find_ranges(high.as_slice()?, low.as_slice()?, close.as_slice()?, volume.as_slice()?, &cfg).map_err(PyValueError::new_err)?;
+        let out = PyDict::new(py);
+        let u = |f: fn(&crate::ranges::Range) -> u64| r.iter().map(f).collect::<Vec<_>>().into_pyarray(py);
+        let d = |f: fn(&crate::ranges::Range) -> f64| r.iter().map(f).collect::<Vec<_>>().into_pyarray(py);
+        out.set_item("start", u(|v| v.start as u64))?;
+        out.set_item("end", u(|v| v.end as u64))?;
+        out.set_item("confirm", r.iter().map(|v| v.confirm.map_or(-1, |c| c as i64)).collect::<Vec<_>>().into_pyarray(py))?;
+        out.set_item("breakout", r.iter().map(|v| v.breakout).collect::<Vec<_>>().into_pyarray(py))?;
+        for (k, f) in [("lo", (|v| v.lo) as fn(&crate::ranges::Range) -> f64), ("hi", |v| v.hi), ("cmf", |v| v.cmf), ("cmf_p", |v| v.cmf_p), ("drift", |v| v.drift), ("width_atr", |v| v.width_atr), ("p", |v| v.p)] {
+            out.set_item(k, d(f))?;
+        }
+        out.set_item("kind", r.iter().map(|v| format!("{:?}", v.kind)).collect::<Vec<_>>())?;
+        Ok(out)
+    }
+
     #[pymodule]
     fn support_resistance(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_function(wrap_pyfunction!(find_levels, m)?)?;
         m.add_function(wrap_pyfunction!(find_modes, m)?)?;
+        m.add_function(wrap_pyfunction!(find_ranges, m)?)?;
         m.add_function(wrap_pyfunction!(find_structure, m)?)
     }
 }

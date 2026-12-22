@@ -297,25 +297,20 @@ fn line_inputs(h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> (Vec<Pivot>, Ve
     }
 }
 
-/// Block-bootstrap (blocks of 20) of the bars' log-returns and bar shapes: a random walk with the same
-/// volatility, drift and bar ranges but no structure.
-fn resample(h: &[f64], l: &[f64], c: &[f64], rng: &mut Rng) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+/// Shuffle of the bars' log-returns (with each bar's shape): a random walk with the same return distribution,
+/// drift and bar ranges but no serial structure. Blocks longer than 1 would keep short-range mean reversion
+/// and so make ranges and levels look unremarkable; the null should be a plain random walk.
+pub(crate) fn resample(h: &[f64], l: &[f64], c: &[f64], rng: &mut Rng) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     let n = c.len();
     let m = n - 1;
     let bar = |i: usize| ((c[i] / c[i - 1]).ln(), (h[i] / c[i]).ln(), (l[i] / c[i]).ln());
     let (mut hh, mut ll, mut cc) = (vec![h[0]], vec![l[0]], vec![c[0]]);
     while cc.len() < n {
-        let s = rng.below(m);
-        for k in 0..20 {
-            if cc.len() == n {
-                break;
-            }
-            let (r, uh, ul) = bar(1 + (s + k) % m);
-            let nc = cc[cc.len() - 1] * r.exp();
-            cc.push(nc);
-            hh.push(nc * uh.exp());
-            ll.push(nc * ul.exp());
-        }
+        let (r, uh, ul) = bar(1 + rng.below(m));
+        let nc = cc[cc.len() - 1] * r.exp();
+        cc.push(nc);
+        hh.push(nc * uh.exp());
+        ll.push(nc * ul.exp());
     }
     (hh, ll, cc)
 }
