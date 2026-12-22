@@ -93,3 +93,15 @@ The train-split dose-response trend did not replicate at scale. Evaluator placeb
 
 ## Status
 Across detectors (pivot clusters, trendlines, volume nodes, round numbers, Donchian, higher-timeframe pivots, significance-tested modes) and all validation splits, no out-of-sample bounce edge beyond placebo noise was found on NSE equities at daily/hourly resolution. The Rust package is a structural level finder; it should not be presented as predictive.
+
+---
+# Round 5: swing structure (HH / LH / EH / HL / LL / EL) and trend state
+
+Implemented in Rust (`src/structure.rs`, Python `find_structure`): ATR-threshold zigzag swings, each labelled against the previous swing of the same kind (equal within `eq_atr` -> EH/EL), plus trend state after each swing: Up (HH+HL), Down (LH+LL), Expanding (HH+LL), Contracting (LH+HL), Range (an equal high/low in play), Unknown. Each swing carries `confirm`, the first bar at which it was knowable. 6 tests: staircases, widening/narrowing, equal highs, input validation, and a no-look-ahead property (structure of a prefix equals the full-series result for every swing confirmed inside it).
+
+Measured on 300 symbols, daily, causally (state known at the confirm bar), theta 2 ATR:
+- P(next swing high is HH | Up state) = 0.598, | Down state = 0.455, unconditional 0.535.
+- **Null (shuffled-return random walks, same ranges): 0.611 and 0.461.** The persistence is mechanical (after a higher low price already sits near the last high); real markets show slightly *less* of it than a random walk.
+- Forward 20-bar return in ATRs by state: Up +0.686, Down +0.486, Contracting +0.596, Expanding +0.456, Range +0.484 (all-state mean +0.567, a strong up-drift sample). No null was run for this, so it is not claimed as an edge.
+
+Conclusion: the labels describe structure correctly and without look-ahead; the label sequence itself is not evidence of trend continuation.
