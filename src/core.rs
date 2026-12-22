@@ -58,6 +58,21 @@ impl Default for Config {
     }
 }
 
+/// Candle counts per timeframe: `(min, detect, context)`.
+/// `min`: below it the detector misses real planted levels (synthetic power test, round 7).
+/// `detect`: bars to analyse (`lookback`). `context`: bars to supply so previous-day/week/month levels have prior sessions.
+/// A convention from the power floor and session coverage, not an empirical optimum (rounds 9-10 found none).
+pub fn recommended_bars(timeframe: &str) -> Option<(usize, usize, usize)> {
+    match timeframe.to_ascii_lowercase().as_str() {
+        "1m" | "1min" | "1minute" => Some((200, 375, 1125)),
+        "5m" | "5min" | "5minute" => Some((200, 375, 750)),
+        "15m" | "15min" | "15minute" => Some((200, 250, 500)),
+        "60m" | "1h" | "60min" | "60minute" | "1hour" => Some((125, 250, 250)),
+        "1d" | "d" | "daily" | "1day" => Some((200, 250, 250)),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Zone {
     pub lo: f64,
@@ -715,6 +730,15 @@ mod tests {
                 assert!(q.x1 < t);
             }
         }
+    }
+
+    #[test]
+    fn recommended_bars_are_consistent() {
+        for tf in ["1m", "5m", "15m", "1h", "1d", "Daily", "60minute"] {
+            let (min, detect, context) = recommended_bars(tf).unwrap();
+            assert!(min <= detect && detect <= context, "{tf}");
+        }
+        assert!(recommended_bars("3w").is_none());
     }
 
     #[test]

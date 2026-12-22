@@ -38,3 +38,18 @@ def test_zone_reaction_fields_and_reference_levels():
     day = (np.arange(len(c)) // 50).astype("int64")
     r = sr.find_reference_levels(c, df.high.to_numpy(), df.low.to_numpy(), c, np.ones(len(c)), day)
     assert "PDH" in r["kind"] and len(r["vwap"]) == len(c)
+
+
+def test_candle_count_contract():
+    import pytest
+    assert sr.recommended_bars("1m") == {"min": 200, "detect": 375, "context": 1125}
+    assert sr.recommended_bars("Daily")["detect"] == 250
+    with pytest.raises(ValueError):
+        sr.recommended_bars("3w")
+    df = frame(n=100)
+    a = (df.high.to_numpy(), df.low.to_numpy(), df.close.to_numpy())
+    with pytest.raises(ValueError, match="candles supplied"):
+        sr.find_levels(*a)                     # 100 < default minimum of 120
+    with pytest.raises(ValueError, match="candles supplied"):
+        sr.find_levels(*a, timeframe="15m")    # 100 < 200 for 15m
+    sr.find_levels(*a, min_bars=0)             # explicit override works

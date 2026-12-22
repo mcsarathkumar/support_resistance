@@ -7,18 +7,19 @@ pub mod structure;
 
 #[cfg(feature = "python")]
 mod py {
-    use super::core::{find_levels_ohlc as run, Config};
+    use super::core::{find_levels_ohlc as run, recommended_bars as rec, Config};
     use numpy::{IntoPyArray, PyReadonlyArray1};
     use pyo3::exceptions::PyValueError;
     use pyo3::prelude::*;
     use pyo3::types::PyDict;
 
-    /// find_levels(high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=5.0, min_span=50, zone_touches=3, min_touches=3, max_levels=3, log=False, alpha=0.05, nsim=200, seed=0, lookback=500, touch_tol=0.25, touch_gap=10, max_slope=0.1, spread=0.6, open=None, follow=3, window=10, sweep_atr=0.5, structure=False, timeframe=None)
+    /// find_levels(high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=5.0, min_span=50, zone_touches=3, min_touches=3, max_levels=3, log=False, alpha=0.05, nsim=200, seed=0, lookback=None, touch_tol=0.25, touch_gap=10, max_slope=0.1, spread=0.6, open=None, follow=3, window=10, sweep_atr=0.5, structure=False, timeframe=None, min_bars=None)
+    /// Candle counts: lookback=None uses recommended_bars(timeframe)['detect'] (500 if timeframe is unknown); fewer than min_bars supplied candles raises ValueError (default: the timeframe's minimum, else 120; pass 0 to disable).
     /// open: optional bar opens (else each bar is assumed to open at the previous close; only wick/body measures use it).
     /// timeframe: label echoed on every zone. structure=True adds HL/LH/BOS zones. Zone extras: defends, source, wick, rejection, core_lo/hi, last_tested, reversal, reversal_bar, status, class, id; top-level "sweeps" {zone index, bar} lists pokes-and-closes-back.
     /// -> {"zones": {column: ndarray}, "lines": {column: ndarray}}
     #[pyfunction]
-    #[pyo3(signature = (high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=5.0, min_span=50, zone_touches=3, min_touches=3, max_levels=3, log=false, alpha=0.05, nsim=200, seed=0, lookback=500, touch_tol=0.25, touch_gap=10, max_slope=0.1, spread=0.6, open=None, follow=3, window=10, sweep_atr=0.5, structure=false, timeframe=None))]
+    #[pyo3(signature = (high, low, close, k=3, atr_n=14, tol=0.5, zone_width=1.0, max_age=250, max_dist=5.0, min_span=50, zone_touches=3, min_touches=3, max_levels=3, log=false, alpha=0.05, nsim=200, seed=0, lookback=None, touch_tol=0.25, touch_gap=10, max_slope=0.1, spread=0.6, open=None, follow=3, window=10, sweep_atr=0.5, structure=false, timeframe=None, min_bars=None))]
     #[allow(clippy::too_many_arguments)]
     fn find_levels<'py>(
         py: Python<'py>,
@@ -39,7 +40,7 @@ mod py {
         alpha: f64,
         nsim: usize,
         seed: u64,
-        lookback: usize,
+        lookback: Option<usize>,
         touch_tol: f64,
         touch_gap: usize,
         max_slope: f64,
@@ -50,7 +51,14 @@ mod py {
         sweep_atr: f64,
         structure: bool,
         timeframe: Option<String>,
+        min_bars: Option<usize>,
     ) -> PyResult<Bound<'py, PyDict>> {
+        let tf = timeframe.as_deref().and_then(rec);
+        let lookback = lookback.unwrap_or_else(|| tf.map_or(500, |t| t.1));
+        let need = min_bars.unwrap_or_else(|| tf.map_or(120, |t| t.0));
+        if close.len()? < need {
+            return Err(PyValueError::new_err(format!("{} candles supplied, at least {need} needed for reliable detection (see recommended_bars); pass min_bars=0 to override", close.len()?)));
+        }
         let cfg = Config { follow, window, sweep_atr, structure, k, atr_n, tol, zone_width, max_age, max_dist, min_span, zone_touches, min_touches, max_levels, log, alpha, nsim, seed, lookback, touch_tol, touch_gap, max_slope, spread, ..Config::default() };
         let c = close.as_slice()?;
         let o: Vec<f64> = match &open {
@@ -233,12 +241,25 @@ mod py {
         Ok(out)
     }
 
+    /// recommended_bars(timeframe) -> {"min", "detect", "context"} candle counts for "1m", "5m", "15m", "1h", "1d" (aliases accepted):
+    /// min = below this real levels are missed; detect = default lookback; context = candles to supply so previous-day/week/month levels exist.
+    #[pyfunction]
+    fn recommended_bars<'py>(py: Python<'py>, timeframe: &str) -> PyResult<Bound<'py, PyDict>> {
+        let (min, detect, context) = rec(timeframe).ok_or_else(|| PyValueError::new_err("unknown timeframe; use 1m, 5m, 15m, 1h or 1d"))?;
+        let out = PyDict::new(py);
+        out.set_item("min", min)?;
+        out.set_item("detect", detect)?;
+        out.set_item("context", context)?;
+        Ok(out)
+    }
+
     #[pymodule]
     fn support_resistance(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_function(wrap_pyfunction!(find_levels, m)?)?;
         m.add_function(wrap_pyfunction!(find_modes, m)?)?;
         m.add_function(wrap_pyfunction!(find_ranges, m)?)?;
         m.add_function(wrap_pyfunction!(find_reference_levels, m)?)?;
+        m.add_function(wrap_pyfunction!(recommended_bars, m)?)?;
         m.add_function(wrap_pyfunction!(find_structure, m)?)
     }
 }
