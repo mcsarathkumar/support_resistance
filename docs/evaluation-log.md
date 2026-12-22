@@ -144,3 +144,18 @@ Environment note: on this machine a stripped `--release` build of the extension 
 So 200 bars suffice for well-formed structure at nominal error; wide or weak structure needs ~300. Real data, 80 symbols per timeframe, share with any significant object, real vs shuffled surrogate: daily, 60m and 15m are indistinguishable from the surrogate at both 200 and 500 bars (all within noise of 5%). 5-minute at 500 bars is the one exception (zones 10% vs 0%, ranges 14% vs 3%), at 200 bars it is not (6% vs 3%, 16% vs 11%); small sample, not verified for data artifacts, not claimed.
 
 Decision: each timeframe is analysed on its last 200 bars (5m about 2.7 sessions, 15m about 8, 60m about 7 weeks, daily about 10 months); the coarse timeframes supply the calendar span the fine ones lack. Zero-volume bars (frozen placeholders in the 5-minute data) are dropped before analysis. Multi-timeframe view: significant zones are rare, so the viewer projects every alive zone of a coarser timeframe onto finer charts and marks regions where zones of 2+ timeframes overlap, labelled with each timeframe's p-value. Overlap is a descriptive coincidence; no joint significance is computed (the windows are nested, so p-values are not independent).
+
+# Round 8: does rejection strength predict anything? (scratch `eval8.py`, daily NSE, 67 symbols)
+
+Walk-forward: every 25 bars from bar 300, run `find_levels` on the prefix only (research settings, nothing gated, `lookback=200`), take alive zones that price had not yet reached, and watch the next 20 bars. A zone "reached" when price touched it; **break** = close 0.5 ATR through within 10 bars; **bounce** = no break and the close 5 bars after the touch is >= 0.5 ATR away on the defended side.
+
+611 reach events: break 31%, bounce 36%.
+
+| Split (median) | n | bounce | 95% CI |
+|---|---|---|---|
+| rejection high / low | 305 / 306 | 38% / 34% | [32,43] / [29,40] |
+| wick share high / low | 305 / 306 | 37% / 35% | [31,42] / [30,41] |
+| touches high / low | 176 / 435 | 31% / 38% | [25,38] / [34,42] |
+| p low / high | 307 / 304 | 34% / 38% | [29,39] / [32,43] |
+
+Permutation test, rejection top half minus bottom half: +3.4 points, p = 0.39. **No predictive value found for rejection, wick share, touch count or p.** More touches did slightly worse, which agrees with the doc's warning that heavy testing is not strength. Events overlap in time and symbol, so the intervals are optimistic. Role-reversal (flip) outcomes were not evaluated: too few events in daily data to say anything; they are descriptive.

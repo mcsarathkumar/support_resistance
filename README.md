@@ -17,3 +17,5 @@ Design notes, taxonomy and roadmap: see [docs/](docs/).
 Not investment advice.
 
 **Research mode.** `find_levels(..., alpha=1.0, min_span=20, touch_gap=5, spread=0.8, max_slope=0.3, touch_tol=0.4, tol=0.75)` returns every plausible zone and line with its p-value instead of only the significant ones; plot them and judge by `p`. The defaults are the strict, screened settings.
+
+Coverage of the S&R rules checklist: `docs/rules-coverage.md`. Round 8 of `docs/evaluation-log.md` tests whether rejection strength predicts bounces (it does not).
