@@ -181,11 +181,11 @@ mod py {
         Ok(out)
     }
 
-    /// find_ranges(high, low, close, volume, alpha=0.05, nsim=200, seed=0)
+    /// find_ranges(high, low, close, volume, alpha=0.05, nsim=200, seed=0, lookback=500, kind_alpha=0.05)
     /// -> trading boxes: start/end/confirm(-1 while open)/breakout(1,-1,0) arrays, lo/hi/cmf/cmf_p/drift/width_atr/p arrays,
-    /// kind list: Accumulation / Distribution / Range. Only boxes with p <= alpha are returned.
+    /// kind list: Accumulation / Distribution / Range. Only boxes with p <= alpha are returned; the Accumulation/Distribution label needs money-flow p <= kind_alpha.
     #[pyfunction]
-    #[pyo3(signature = (high, low, close, volume, alpha=0.05, nsim=200, seed=0, lookback=500))]
+    #[pyo3(signature = (high, low, close, volume, alpha=0.05, nsim=200, seed=0, lookback=500, kind_alpha=0.05))]
     fn find_ranges<'py>(
         py: Python<'py>,
         high: PyReadonlyArray1<'py, f64>,
@@ -196,8 +196,9 @@ mod py {
         nsim: usize,
         seed: u64,
         lookback: usize,
+        kind_alpha: f64,
     ) -> PyResult<Bound<'py, PyDict>> {
-        let cfg = crate::ranges::RangeCfg { alpha, nsim, seed, lookback, ..Default::default() };
+        let cfg = crate::ranges::RangeCfg { kind_alpha, alpha, nsim, seed, lookback, ..Default::default() };
         let r = crate::ranges::find_ranges(high.as_slice()?, low.as_slice()?, close.as_slice()?, volume.as_slice()?, &cfg).map_err(PyValueError::new_err)?;
         let out = PyDict::new(py);
         let u = |f: fn(&crate::ranges::Range) -> u64| r.iter().map(f).collect::<Vec<_>>().into_pyarray(py);

@@ -61,7 +61,10 @@ pub struct RangeCfg {
     pub drift_bars: usize,
     /// Prior drift (ATRs) needed to call it a decline or an advance.
     pub drift_atr: f64,
+    /// Boxes with a box p-value above this are dropped (1.0 keeps all, e.g. for a viewer slider).
     pub alpha: f64,
+    /// Money-flow p-value needed to label a box Accumulation / Distribution instead of Range; independent of `alpha`.
+    pub kind_alpha: f64,
     pub nsim: usize,
     pub seed: u64,
     pub lookback: usize,
@@ -69,7 +72,7 @@ pub struct RangeCfg {
 
 impl Default for RangeCfg {
     fn default() -> Self {
-        RangeCfg { atr_n: 14, min_len: 30, max_width: 4.0, er_max: 0.3, edge_tol: 0.5, touch_gap: 5, brk_atr: 0.5, brk_bars: 2, drift_bars: 30, drift_atr: 2.0, alpha: 0.05, nsim: 200, seed: 0, lookback: 500 }
+        RangeCfg { atr_n: 14, min_len: 30, max_width: 4.0, er_max: 0.3, edge_tol: 0.5, touch_gap: 5, brk_atr: 0.5, brk_bars: 2, drift_bars: 30, drift_atr: 2.0, alpha: 0.05, kind_alpha: 0.05, nsim: 200, seed: 0, lookback: 500 }
     }
 }
 
@@ -220,9 +223,9 @@ pub fn find_ranges(h: &[f64], l: &[f64], c: &[f64], v: &[f64], cfg: &RangeCfg) -
         }
         let (p_up, p_dn) = (ge as f64 / (cfg.nsim + 1) as f64, le as f64 / (cfg.nsim + 1) as f64);
         let drift = if r.start >= cfg.drift_bars { (c[r.start] - c[r.start - cfg.drift_bars]) / a[r.start] } else { f64::NAN };
-        let (kind, cmf_p) = if drift <= -cfg.drift_atr && m > 0.0 && p_up <= cfg.alpha {
+        let (kind, cmf_p) = if drift <= -cfg.drift_atr && m > 0.0 && p_up <= cfg.kind_alpha {
             (Kind::Accumulation, p_up)
-        } else if drift >= cfg.drift_atr && m < 0.0 && p_dn <= cfg.alpha {
+        } else if drift >= cfg.drift_atr && m < 0.0 && p_dn <= cfg.kind_alpha {
             (Kind::Distribution, p_dn)
         } else {
             (Kind::Range, if m >= 0.0 { p_up } else { p_dn })

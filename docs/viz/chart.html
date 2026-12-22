@@ -80,7 +80,7 @@ class RectPrimitive {                       // rectangle between two times and t
         c.strokeStyle = r.stroke || 'rgba(0,0,0,0.4)'; c.lineWidth = Math.max(1, Math.round(s.verticalPixelRatio));
         c.setLineDash(r.dash ? [6 * s.verticalPixelRatio, 4 * s.verticalPixelRatio] : []);
         c.strokeRect(x1 + 0.5, y1 + 0.5, w, h);
-        if (r.label) { c.fillStyle = r.stroke || '#444'; c.font = `${Math.round(11 * s.verticalPixelRatio)}px system-ui, sans-serif`; c.fillText(r.label, x1 + 4 * s.horizontalPixelRatio, r.labelBottom ? y1 + h - 5 * s.verticalPixelRatio : y1 + 13 * s.verticalPixelRatio); }
+        if (r.label) { c.fillStyle = r.stroke || '#444'; c.font = `${r.bold ? 'bold ' : ''}${Math.round((r.bold ? 13 : 11) * s.verticalPixelRatio)}px system-ui, sans-serif`; c.fillText(r.label, x1 + 4 * s.horizontalPixelRatio, r.labelAbove ? y1 - 6 * s.verticalPixelRatio : r.labelBottom ? y1 + h - 5 * s.verticalPixelRatio : y1 + 13 * s.verticalPixelRatio); }
       });
     } }) }];
   }
