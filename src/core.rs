@@ -1,6 +1,7 @@
 //! Pure-Rust S/R detection over `&[f64]` slices. No Python types in here.
 
 use crate::modes::Rng;
+use crate::reaction::{react, Params, Reversal};
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -41,11 +42,17 @@ pub struct Config {
     pub seed: u64,
     /// Only the last `lookback` bars are analysed.
     pub lookback: usize,
+    /// Bars after a touch used to measure follow-through (rejection).
+    pub follow: usize,
+    /// Bars after a retest of a broken zone in which a flip or failure must show.
+    pub window: usize,
+    /// A sweep pokes through a zone by this many ATRs and closes back.
+    pub sweep_atr: f64,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { k: 3, atr_n: 14, tol: 0.5, zone_width: 1.0, max_age: 250, max_dist: 5.0, min_span: 50, zone_touches: 3, min_touches: 3, max_levels: 3, log: false, touch_tol: 0.25, touch_gap: 10, max_slope: 0.1, spread: 0.6, alpha: 0.05, nsim: 200, seed: 0, lookback: 500 }
+        Config { k: 3, atr_n: 14, tol: 0.5, zone_width: 1.0, max_age: 250, max_dist: 5.0, min_span: 50, zone_touches: 3, min_touches: 3, max_levels: 3, log: false, touch_tol: 0.25, touch_gap: 10, max_slope: 0.1, spread: 0.6, alpha: 0.05, nsim: 200, seed: 0, lookback: 500, follow: 3, window: 10, sweep_atr: 0.5 }
     }
 }
 
@@ -65,6 +72,34 @@ pub struct Zone {
     /// Rectangle's right edge: the bar of the first close through the zone, or the last bar if intact.
     pub end: usize,
     pub broken: bool,
+    /// Side the zone defends: -1 support, 1 resistance (`kind` is relative to the last close instead).
+    pub defends: i8,
+    /// Where the zone came from: "PIVOT" (clustered swing pivots), "HL"/"LH" (structure), "BOS", joined by '+' when merged.
+    pub source: String,
+    /// Mean wick share of touch bars on the defended side, and mean follow-through in ATRs over `scored` touches (NaN if none).
+    pub wick: f64,
+    pub rejection: f64,
+    pub scored: usize,
+    /// Wick-to-body core (median pivot price .. median body edge of the touch bars).
+    pub core_lo: f64,
+    pub core_hi: f64,
+    /// Bars that poked through the zone and closed back.
+    pub sweeps: Vec<usize>,
+    pub last_tested: usize,
+    /// Break -> retest -> flip sequence for broken zones.
+    pub reversal: Reversal,
+    pub reversal_bar: Option<usize>,
+}
+
+impl Zone {
+    /// Descriptive label from the touch count (doc rule 3); more touches is not stronger.
+    pub fn class(&self) -> &'static str {
+        match self.touches { 0 | 1 => "Potential", 2 => "Developing", 3 => "Established", 4 | 5 => "Repeatedly tested", _ => "Heavily tested" }
+    }
+    /// Active / Broken (closed through, no resolution) / Flipped (retest rejected on the new side).
+    pub fn status(&self) -> &'static str {
+        match (self.broken, self.reversal) { (false, _) => "Active", (true, Reversal::Flipped) => "Flipped", _ => "Broken" }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -151,6 +186,7 @@ struct Cluster {
     last: usize,
     end: usize,
     broken: bool,
+    support: bool,
 }
 
 /// Span-capped clusters of pivot prices (from each cluster's lowest pivot: gap-chaining merged whole ranges
@@ -182,7 +218,7 @@ fn clusters(p: &[Pivot], a: &[f64], c: &[f64], cfg: &Config) -> Vec<Cluster> {
             }
         }
         if let (Some(f), Some(l)) = (t.first(), t.last()) {
-            out.push(Cluster { lo, hi, first: f.x, last: l.x, end, broken: brk.is_some(), t });
+            out.push(Cluster { lo, hi, first: f.x, last: l.x, end, broken: brk.is_some(), support, t });
         }
     }
     out
@@ -201,25 +237,41 @@ fn null_max_zone_touches(h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> Vec<u
     v
 }
 
-fn zones(h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> Vec<Zone> {
+fn zones(o: &[f64], h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> Vec<Zone> {
     let n = c.len();
     let (a, p) = (atr(h, l, c, cfg.atr_n), pivots(h, l, cfg.k));
     let null = null_max_zone_touches(h, l, c, cfg);
     let pval = |k: usize| (1 + null.iter().filter(|&&v| v >= k).count()) as f64 / (cfg.nsim + 1) as f64;
     let last_close = c[n - 1];
+    let prm = Params { follow: cfg.follow, window: cfg.window, sweep_atr: cfg.sweep_atr, tol: cfg.tol };
     let mut out: Vec<Zone> = clusters(&p, &a, c, cfg)
         .into_iter()
         .filter(|k| k.t.len() >= cfg.zone_touches && pval(k.t.len()) <= cfg.alpha && k.last + cfg.max_age >= n)
-        .map(|k| Zone {
-            lo: k.lo,
-            hi: k.hi,
-            kind: if k.hi < last_close { -1 } else if k.lo > last_close { 1 } else { 0 },
-            touches: k.t.len(),
-            p: pval(k.t.len()),
-            first: k.first,
-            last: k.last,
-            end: k.end,
-            broken: k.broken,
+        .map(|k| {
+            let xs: Vec<usize> = k.t.iter().map(|q| q.x).collect();
+            let r = react(k.lo, k.hi, k.support, &xs, k.end, k.broken, o, h, l, c, &a, &prm);
+            Zone {
+                lo: k.lo,
+                hi: k.hi,
+                kind: if k.hi < last_close { -1 } else if k.lo > last_close { 1 } else { 0 },
+                touches: k.t.len(),
+                p: pval(k.t.len()),
+                first: k.first,
+                last: k.last,
+                end: k.end,
+                broken: k.broken,
+                defends: if k.support { -1 } else { 1 },
+                source: "PIVOT".into(),
+                wick: r.wick,
+                rejection: r.rejection,
+                scored: r.scored,
+                core_lo: r.core_lo,
+                core_hi: r.core_hi,
+                sweeps: r.sweeps,
+                last_tested: r.last_tested,
+                reversal: r.reversal,
+                reversal_bar: r.reversal_bar,
+            }
         })
         .collect();
     // intact zones first, then best supported, then most recent
@@ -398,12 +450,18 @@ fn lines(h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> Vec<Line> {
     out
 }
 
+/// Without opens, a bar is assumed to open at the previous close (gap-free); this only affects wick/body measures.
 pub fn find_levels(h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> Result<Levels, String> {
+    let o: Vec<f64> = (0..c.len()).map(|i| if i == 0 { c[0] } else { c[i - 1] }).collect();
+    find_levels_ohlc(&o, h, l, c, cfg)
+}
+
+pub fn find_levels_ohlc(o: &[f64], h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> Result<Levels, String> {
     let n = c.len();
-    if h.len() != n || l.len() != n {
+    if h.len() != n || l.len() != n || o.len() != n {
         return Err("high, low, close must have the same length".into());
     }
-    if h.iter().chain(l).chain(c).any(|v| !v.is_finite() || (cfg.log && *v <= 0.0)) {
+    if h.iter().chain(l).chain(o).chain(c).any(|v| !v.is_finite() || (cfg.log && *v <= 0.0)) {
         return Err("prices must be finite (and > 0 with log=True)".into());
     }
     if h.iter().zip(l).any(|(h, l)| h < l) {
@@ -414,17 +472,20 @@ pub fn find_levels(h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> Result<Leve
     }
     // only the last `lookback` bars; indices are shifted back at the end
     let w = n.saturating_sub(cfg.lookback);
-    let (h, l, c) = (&h[w..], &l[w..], &c[w..]);
+    let (o, h, l, c) = (&o[w..], &h[w..], &l[w..], &c[w..]);
     let n = c.len();
     if n < 2 {
         return Ok(Levels::default());
     }
-    let mut zones = zones(h, l, c, cfg);
+    let mut zones = zones(o, h, l, c, cfg);
     let mut lines = lines(h, l, c, cfg);
     for z in &mut zones {
         z.first += w;
         z.last += w;
         z.end += w;
+        z.last_tested += w;
+        z.reversal_bar = z.reversal_bar.map(|b| b + w);
+        z.sweeps.iter_mut().for_each(|b| *b += w);
     }
     for q in &mut lines {
         q.x0 += w;
@@ -453,6 +514,16 @@ mod tests {
         let r = find_levels(&h, &l, &c, &Config::default()).unwrap();
         assert!(r.zones.iter().any(|z| z.lo < 106.0 && z.hi > 106.0 && z.touches >= 5 && !z.broken && z.end == 199), "{:?}", r.zones);
         assert!(r.zones.iter().any(|z| z.lo < 94.0 && z.hi > 94.0 && z.touches >= 5), "{:?}", r.zones);
+    }
+
+    #[test]
+    fn zones_carry_reaction_fields() {
+        let (h, l, c) = wave(200, 0.0, 1.0);
+        let r = find_levels(&h, &l, &c, &Config::default()).unwrap();
+        let z = r.zones.iter().find(|z| z.lo < 106.0 && z.hi > 106.0).unwrap();
+        assert_eq!((z.defends, z.status(), z.class()), (1, "Active", "Heavily tested"));
+        assert!(z.scored >= 4 && z.rejection > 0.0, "{z:?}");
+        assert!(z.core_lo <= z.core_hi && z.last_tested >= z.last);
     }
 
     #[test]
