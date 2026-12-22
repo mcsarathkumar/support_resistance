@@ -18,8 +18,17 @@ impl Rng {
     }
 }
 
-/// Zigzag swings: (bar, price, is_high). A swing needs a reversal of at least `theta` (price units).
-pub fn swings(h: &[f64], l: &[f64], theta: f64) -> Vec<(usize, f64, bool)> {
+/// A confirmed swing. `confirm` is the first bar at which it was knowable (no look-ahead before it).
+#[derive(Clone, Copy, Debug)]
+pub struct Swing {
+    pub bar: usize,
+    pub price: f64,
+    pub high: bool,
+    pub confirm: usize,
+}
+
+/// Zigzag swings; a swing is confirmed by a reversal of at least `theta(i)` (price units) seen at bar `i`.
+pub fn swings_by(h: &[f64], l: &[f64], theta: impl Fn(usize) -> f64) -> Vec<Swing> {
     let (mut pts, mut hi, mut lo, mut dir) = (vec![], 0usize, 0usize, 0i8);
     for i in 1..h.len() {
         if h[i] > h[hi] {
@@ -28,19 +37,24 @@ pub fn swings(h: &[f64], l: &[f64], theta: f64) -> Vec<(usize, f64, bool)> {
         if l[i] < l[lo] {
             lo = i;
         }
-        if dir >= 0 && h[hi] - l[i] >= theta && hi < i {
-            pts.push((hi, h[hi], true));
+        if dir >= 0 && h[hi] - l[i] >= theta(i) && hi < i {
+            pts.push(Swing { bar: hi, price: h[hi], high: true, confirm: i });
             dir = -1;
             lo = i;
             hi = i;
-        } else if dir <= 0 && h[i] - l[lo] >= theta && lo < i {
-            pts.push((lo, l[lo], false));
+        } else if dir <= 0 && h[i] - l[lo] >= theta(i) && lo < i {
+            pts.push(Swing { bar: lo, price: l[lo], high: false, confirm: i });
             dir = 1;
             hi = i;
             lo = i;
         }
     }
     pts
+}
+
+/// Zigzag swings with a constant threshold: (bar, price, is_high).
+pub fn swings(h: &[f64], l: &[f64], theta: f64) -> Vec<(usize, f64, bool)> {
+    swings_by(h, l, |_| theta).into_iter().map(|s| (s.bar, s.price, s.high)).collect()
 }
 
 const GRID: usize = 400;

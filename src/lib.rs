@@ -1,5 +1,6 @@
 pub mod core;
 pub mod modes;
+pub mod structure;
 
 #[cfg(feature = "python")]
 mod py {
@@ -85,9 +86,37 @@ mod py {
         Ok(out)
     }
 
+    /// find_structure(high, low, close, theta_atr=2.0, atr_n=14, eq_atr=0.25)
+    /// -> {"bar","price","is_high","confirm": ndarray, "label","trend": list[str]}
+    /// label: First/HH/LH/EH (highs), First/HL/LL/EL (lows); trend after each swing:
+    /// Unknown/Up/Down/Expanding/Contracting/Range. `confirm` is the bar the swing became knowable.
+    #[pyfunction]
+    #[pyo3(signature = (high, low, close, theta_atr=2.0, atr_n=14, eq_atr=0.25))]
+    fn find_structure<'py>(
+        py: Python<'py>,
+        high: PyReadonlyArray1<'py, f64>,
+        low: PyReadonlyArray1<'py, f64>,
+        close: PyReadonlyArray1<'py, f64>,
+        theta_atr: f64,
+        atr_n: usize,
+        eq_atr: f64,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let cfg = crate::structure::StructCfg { theta_atr, atr_n, eq_atr };
+        let s = crate::structure::structure(high.as_slice()?, low.as_slice()?, close.as_slice()?, &cfg).map_err(PyValueError::new_err)?;
+        let out = PyDict::new(py);
+        out.set_item("bar", s.iter().map(|v| v.bar as u64).collect::<Vec<_>>().into_pyarray(py))?;
+        out.set_item("price", s.iter().map(|v| v.price).collect::<Vec<_>>().into_pyarray(py))?;
+        out.set_item("is_high", s.iter().map(|v| v.high).collect::<Vec<_>>().into_pyarray(py))?;
+        out.set_item("confirm", s.iter().map(|v| v.confirm as u64).collect::<Vec<_>>().into_pyarray(py))?;
+        out.set_item("label", s.iter().map(|v| format!("{:?}", v.label)).collect::<Vec<_>>())?;
+        out.set_item("trend", s.iter().map(|v| format!("{:?}", v.trend)).collect::<Vec<_>>())?;
+        Ok(out)
+    }
+
     #[pymodule]
     fn support_resistance(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_function(wrap_pyfunction!(find_levels, m)?)?;
-        m.add_function(wrap_pyfunction!(find_modes, m)?)
+        m.add_function(wrap_pyfunction!(find_modes, m)?)?;
+        m.add_function(wrap_pyfunction!(find_structure, m)?)
     }
 }
