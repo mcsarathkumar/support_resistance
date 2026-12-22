@@ -1,5 +1,7 @@
 //! Pure-Rust S/R detection over `&[f64]` slices. No Python types in here.
 
+use crate::modes::Rng;
+
 #[derive(Clone, Debug)]
 pub struct Config {
     /// Fractal window: a pivot is the extreme of `k` bars on each side.
@@ -24,11 +26,26 @@ pub struct Config {
     pub max_levels: usize,
     /// Fit trendlines in log-price space.
     pub log: bool,
+    /// Trendline touch distance in ATRs (`tol` is the close-break tolerance and duplicate distance).
+    pub touch_tol: f64,
+    /// Touches closer than this many bars count as one (a double pivot is not two confirmations).
+    pub touch_gap: usize,
+    /// Largest allowed |slope| in ATRs per bar.
+    pub max_slope: f64,
+    /// Largest gap between consecutive touches as a fraction of the touch span.
+    pub spread: f64,
+    /// Significance level of the random-walk null test.
+    pub alpha: f64,
+    /// Null simulations per side.
+    pub nsim: usize,
+    pub seed: u64,
+    /// Only the last `lookback` bars are analysed.
+    pub lookback: usize,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { k: 3, atr_n: 14, tol: 0.5, zone_width: 1.0, max_age: 250, max_dist: 5.0, min_span: 50, zone_touches: 2, min_touches: 3, max_levels: 3, log: false }
+        Config { k: 3, atr_n: 14, tol: 0.5, zone_width: 1.0, max_age: 250, max_dist: 5.0, min_span: 50, zone_touches: 2, min_touches: 3, max_levels: 3, log: false, touch_tol: 0.25, touch_gap: 10, max_slope: 0.1, spread: 0.6, alpha: 0.05, nsim: 200, seed: 0, lookback: 500 }
     }
 }
 
@@ -56,8 +73,10 @@ pub struct Line {
     pub slope: f64,
     /// Line value (price) at the last bar.
     pub y_last: f64,
+    /// Independent touches (>= `touch_gap` bars apart).
     pub touches: usize,
-    pub score: f64,
+    /// Chance a random walk with the same bars' returns yields a line this well supported (max-statistic test).
+    pub p: f64,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -168,47 +187,120 @@ fn zones(p: &[Pivot], a: &[f64], last_close: f64, cfg: &Config) -> Vec<Zone> {
     kept
 }
 
-/// `h`, `l`, `c`, `a` must already be in the fit space (log or linear).
-fn lines(p: &[Pivot], c: &[f64], a: &[f64], cfg: &Config) -> Vec<Line> {
+struct Cand {
+    /// Indices into the side's pivots: independent touches, oldest first.
+    t: Vec<usize>,
+}
+
+/// Every pivot-pair line that survives the geometric rules, with its independent touches.
+/// `ps` are one side's pivots in fit space; `c`, `a` likewise. Used on real data and on null paths.
+fn candidates(ps: &[Pivot], high: bool, c: &[f64], a: &[f64], cfg: &Config) -> Vec<Cand> {
     let n = c.len();
     let mut out = vec![];
-    for high in [true, false] {
-        let ps: Vec<Pivot> = p.iter().copied().filter(|q| q.high == high).collect();
-        let mut cands: Vec<(Vec<usize>, f64, f64)> = vec![]; // (touching pivot idx, slope, intercept)
-        for i in 0..ps.len() {
-            for j in i + 1..ps.len() {
-                let (u, v) = (ps[i], ps[j]);
-                let m = (v.y - u.y) / (v.x - u.x) as f64;
-                let at = |x: usize| u.y + m * (x as f64 - u.x as f64);
-                // the line must hold on closes from its first pivot to the last bar
-                let broken = (u.x..n).any(|x| {
-                    let d = c[x] - at(x);
-                    let t = cfg.tol * a[x];
-                    if high { d > t } else { d < -t }
-                });
-                if broken {
-                    continue;
-                }
-                let touch: Vec<usize> = (0..ps.len())
-                    .filter(|&q| ps[q].x >= u.x && (ps[q].y - at(ps[q].x)).abs() <= cfg.tol * a[ps[q].x])
-                    .collect();
-                if touch.len() >= cfg.min_touches {
-                    cands.push((touch, m, u.y - m * u.x as f64));
-                }
-            }
-        }
-        // most touches first; drop candidates whose touches are a subset of a kept one
-        cands.sort_by(|u, v| v.0.len().cmp(&u.0.len()));
-        let mut kept: Vec<Vec<usize>> = vec![];
-        let mut found: Vec<Line> = vec![];
-        let mut mb: Vec<(f64, f64)> = vec![]; // (slope, intercept) of accepted lines
-        for (t, _, _) in cands {
-            // two shared pivots define the same line: keep only the best-scored one
-            if kept.iter().any(|k| t.iter().filter(|q| k.contains(q)).count() >= 2) {
+    for i in 0..ps.len() {
+        for j in i + 1..ps.len() {
+            let (u, v) = (ps[i], ps[j]);
+            if v.x - u.x < cfg.touch_gap {
                 continue;
             }
+            let m = (v.y - u.y) / (v.x - u.x) as f64;
+            if m.abs() > cfg.max_slope * a[n - 1] {
+                continue;
+            }
+            let at = |x: usize| u.y + m * (x as f64 - u.x as f64);
+            // the line must hold on closes from its first pivot to the last bar
+            let broken = (u.x..n).any(|x| {
+                let d = c[x] - at(x);
+                if high { d > cfg.tol * a[x] } else { d < -cfg.tol * a[x] }
+            });
+            if broken {
+                continue;
+            }
+            let mut t: Vec<usize> = vec![];
+            for q in i..ps.len() {
+                if (ps[q].y - at(ps[q].x)).abs() <= cfg.touch_tol * a[ps[q].x] && t.last().map_or(true, |&l| ps[q].x - ps[l].x >= cfg.touch_gap) {
+                    t.push(q);
+                }
+            }
+            let span = ps[*t.last().unwrap()].x - u.x;
+            let widest = t.windows(2).map(|w| ps[w[1]].x - ps[w[0]].x).max().unwrap_or(0);
+            if t.len() >= 2 && span >= cfg.min_span && widest as f64 <= cfg.spread * span as f64 {
+                out.push(Cand { t });
+            }
+        }
+    }
+    out
+}
+
+/// Pivots (fit space), closes and ATRs for the lines search.
+fn line_inputs(h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> (Vec<Pivot>, Vec<f64>, Vec<f64>) {
+    let a = atr(h, l, c, cfg.atr_n);
+    let p = pivots(h, l, cfg.k);
+    if cfg.log {
+        let la = a.iter().zip(c).map(|(a, c)| a / c).collect();
+        (p.iter().map(|q| Pivot { y: q.y.ln(), ..*q }).collect(), c.iter().map(|x| x.ln()).collect(), la)
+    } else {
+        (p, c.to_vec(), a)
+    }
+}
+
+/// Block-bootstrap (blocks of 20) of the bars' log-returns and bar shapes: a random walk with the same
+/// volatility, drift and bar ranges but no structure.
+fn resample(h: &[f64], l: &[f64], c: &[f64], rng: &mut Rng) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+    let n = c.len();
+    let m = n - 1;
+    let bar = |i: usize| ((c[i] / c[i - 1]).ln(), (h[i] / c[i]).ln(), (l[i] / c[i]).ln());
+    let (mut hh, mut ll, mut cc) = (vec![h[0]], vec![l[0]], vec![c[0]]);
+    while cc.len() < n {
+        let s = rng.below(m);
+        for k in 0..20 {
+            if cc.len() == n {
+                break;
+            }
+            let (r, uh, ul) = bar(1 + (s + k) % m);
+            let nc = cc[cc.len() - 1] * r.exp();
+            cc.push(nc);
+            hh.push(nc * uh.exp());
+            ll.push(nc * ul.exp());
+        }
+    }
+    (hh, ll, cc)
+}
+
+/// `[resistance, support]`: for each side, the sorted max-touch counts over `nsim` random-walk paths.
+fn null_max_touches(h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> [Vec<usize>; 2] {
+    let mut rng = Rng(cfg.seed);
+    let (mut res, mut sup) = (vec![], vec![]);
+    for _ in 0..cfg.nsim {
+        let (hh, ll, cc) = resample(h, l, c, &mut rng);
+        let (p, fc, fa) = line_inputs(&hh, &ll, &cc, cfg);
+        for (high, dst) in [(true, &mut res), (false, &mut sup)] {
+            let ps: Vec<Pivot> = p.iter().copied().filter(|q| q.high == high).collect();
+            dst.push(candidates(&ps, high, &fc, &fa, cfg).iter().map(|k| k.t.len()).max().unwrap_or(0));
+        }
+    }
+    res.sort_unstable();
+    sup.sort_unstable();
+    [res, sup]
+}
+
+fn lines(h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> Vec<Line> {
+    let n = c.len();
+    let (p, fc, fa) = line_inputs(h, l, c, cfg);
+    let null = null_max_touches(h, l, c, cfg);
+    let back = |y: f64| if cfg.log { y.exp() } else { y };
+    let mut out = vec![];
+    for (side, high) in [true, false].into_iter().enumerate() {
+        let ps: Vec<Pivot> = p.iter().copied().filter(|q| q.high == high).collect();
+        // max-statistic p-value: also controls for the number of candidate lines searched
+        let pval = |k: usize| (1 + null[side].iter().filter(|&&v| v >= k).count()) as f64 / (cfg.nsim + 1) as f64;
+        let mut cands: Vec<Cand> = candidates(&ps, high, &fc, &fa, cfg).into_iter().filter(|k| k.t.len() >= cfg.min_touches && pval(k.t.len()) <= cfg.alpha).collect();
+        cands.sort_by(|u, v| v.t.len().cmp(&u.t.len()).then(v.t.last().cmp(&u.t.last())));
+        let mut found: Vec<Line> = vec![];
+        let mut mb: Vec<(f64, f64, usize)> = vec![]; // (slope, intercept, first touch) of accepted lines
+        for k in cands {
             // Theil-Sen refit through the touching pivots
-            let pts: Vec<(f64, f64)> = t.iter().map(|&q| (ps[q].x as f64, ps[q].y)).collect();
+            let pts: Vec<(f64, f64)> = k.t.iter().map(|&q| (ps[q].x as f64, ps[q].y)).collect();
             let mut slopes = vec![];
             for i in 0..pts.len() {
                 for j in i + 1..pts.len() {
@@ -217,20 +309,23 @@ fn lines(p: &[Pivot], c: &[f64], a: &[f64], cfg: &Config) -> Vec<Line> {
             }
             let m = median(&mut slopes);
             let b = median(&mut pts.iter().map(|(x, y)| y - m * x).collect::<Vec<_>>());
-            let (x0, x1) = (ps[t[0]].x, ps[*t.last().unwrap()].x);
-            if x1 - x0 < cfg.min_span || x1 + cfg.max_age < n || (b + m * (n - 1) as f64 - c[n - 1]).abs() > cfg.max_dist * a[n - 1] {
+            let (x0, x1) = (ps[k.t[0]].x, ps[*k.t.last().unwrap()].x);
+            let broken = (x0..n).any(|x| {
+                let d = fc[x] - (b + m * x as f64);
+                if high { d > cfg.tol * fa[x] } else { d < -cfg.tol * fa[x] }
+            });
+            if broken || x1 + cfg.max_age < n || (b + m * (n - 1) as f64 - fc[n - 1]).abs() > cfg.max_dist * fa[n - 1] {
                 continue;
             }
-            // near-duplicate: same value at the last bar and at the older line's start
-            let at = |q: &(f64, f64), x: f64| q.1 + q.0 * x;
+            // near-duplicate: same value at the last bar, or at the later of the two starts
+            let at = |q: &(f64, f64, usize), x: f64| q.1 + q.0 * x;
             if mb.iter().any(|q| {
-                (at(q, (n - 1) as f64) - (b + m * (n - 1) as f64)).abs() <= cfg.tol * a[n - 1]
-                    && (at(q, x1 as f64) - (b + m * x1 as f64)).abs() <= cfg.tol * a[x1]
+                let xs = q.2.max(x0) as f64;
+                (at(q, (n - 1) as f64) - (b + m * (n - 1) as f64)).abs() <= cfg.tol * fa[n - 1] || (at(q, xs) - (b + m * xs)).abs() <= cfg.tol * fa[xs as usize]
             }) {
                 continue;
             }
-            mb.push((m, b));
-            let back = |y: f64| if cfg.log { y.exp() } else { y };
+            mb.push((m, b, x0));
             found.push(Line {
                 kind: if high { 1 } else { -1 },
                 x0,
@@ -239,12 +334,10 @@ fn lines(p: &[Pivot], c: &[f64], a: &[f64], cfg: &Config) -> Vec<Line> {
                 y1: back(b + m * x1 as f64),
                 slope: m,
                 y_last: back(b + m * (n - 1) as f64),
-                touches: t.len(),
-                score: t.iter().map(|&q| recency(ps[q].x, n)).sum(),
+                touches: k.t.len(),
+                p: pval(k.t.len()),
             });
-            kept.push(t);
         }
-        found.sort_by(|u: &Line, v: &Line| v.score.total_cmp(&u.score));
         found.truncate(cfg.max_levels);
         out.extend(found);
     }
@@ -265,18 +358,25 @@ pub fn find_levels(h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> Result<Leve
     if n == 0 || cfg.k == 0 || cfg.min_touches < 2 {
         return Err("need n > 0, k >= 1 and min_touches >= 2".into());
     }
+    // only the last `lookback` bars; indices are shifted back at the end
+    let w = n.saturating_sub(cfg.lookback);
+    let (h, l, c) = (&h[w..], &l[w..], &c[w..]);
+    let n = c.len();
+    if n < 2 {
+        return Ok(Levels::default());
+    }
     let a = atr(h, l, c, cfg.atr_n);
     let p = pivots(h, l, cfg.k);
-    let zones = zones(&p, &a, c[n - 1], cfg);
-    let lines = if cfg.log {
-        let ln = |v: &[f64]| v.iter().map(|x| x.ln()).collect::<Vec<_>>();
-        let lc = ln(c);
-        let la: Vec<f64> = a.iter().zip(c).map(|(a, c)| a / c).collect();
-        let lp: Vec<Pivot> = p.iter().map(|q| Pivot { y: q.y.ln(), ..*q }).collect();
-        lines(&lp, &lc, &la, cfg)
-    } else {
-        lines(&p, c, &a, cfg)
-    };
+    let mut zones = zones(&p, &a, c[n - 1], cfg);
+    let mut lines = lines(h, l, c, cfg);
+    for z in &mut zones {
+        z.first += w;
+        z.last += w;
+    }
+    for q in &mut lines {
+        q.x0 += w;
+        q.x1 += w;
+    }
     Ok(Levels { zones, lines })
 }
 
@@ -324,6 +424,54 @@ mod tests {
         for (x, y) in a.zones.iter().zip(&b.zones) {
             assert_eq!(x.touches, y.touches);
             assert!((x.lo * 10.0 - y.lo).abs() < 1e-6);
+        }
+    }
+
+    fn random_walk(n: usize, seed: u64) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+        let mut rng = Rng(seed);
+        let mut u = || (rng.next_u64() >> 11) as f64 / (1u64 << 53) as f64;
+        let (mut c, mut h, mut l) = (vec![100.0], vec![100.5], vec![99.5]);
+        for _ in 1..n {
+            let z = (-2.0 * u().max(1e-12).ln()).sqrt() * (std::f64::consts::TAU * u()).cos();
+            let nc = c[c.len() - 1] + z;
+            c.push(nc);
+            h.push(nc + 0.5 * u());
+            l.push(nc - 0.5 * u());
+        }
+        (h, l, c)
+    }
+
+    #[test]
+    fn random_walks_rarely_yield_lines() {
+        let cfg = Config { nsim: 100, ..Config::default() };
+        let hits = (0..60u64).filter(|&s| {
+            let (h, l, c) = random_walk(400, 1000 + s);
+            !find_levels(&h, &l, &c, &cfg).unwrap().lines.is_empty()
+        }).count();
+        eprintln!("line false-positive walks: {hits}/60");
+        // two sides at alpha 0.05 each, so up to ~10% by design; a heuristic filter would be far higher
+        assert!(hits <= 9, "false-positive walks: {hits}/60");
+    }
+
+    #[test]
+    fn every_line_has_three_independent_touches_and_small_p() {
+        let (h, l, c) = wave(300, 0.2, 1.0);
+        let r = find_levels(&h, &l, &c, &Config::default()).unwrap();
+        assert!(!r.lines.is_empty());
+        for q in &r.lines {
+            assert!(q.touches >= 3 && q.x1 - q.x0 >= 50 && q.p <= 0.05, "{q:?}");
+        }
+    }
+
+    #[test]
+    fn lines_have_no_lookahead() {
+        let (h, l, c) = wave(400, 0.15, 1.0);
+        let cfg = Config { nsim: 50, ..Config::default() };
+        // a line found on a prefix only uses bars up to that prefix: its touches end before the prefix end
+        for t in [250, 300, 350] {
+            for q in &find_levels(&h[..t], &l[..t], &c[..t], &cfg).unwrap().lines {
+                assert!(q.x1 < t);
+            }
         }
     }
 
