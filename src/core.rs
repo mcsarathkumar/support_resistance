@@ -346,7 +346,12 @@ fn lines(h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> Vec<Line> {
         cands.sort_by(|u, v| v.t.len().cmp(&u.t.len()).then(v.t.last().cmp(&u.t.last())));
         let mut found: Vec<Line> = vec![];
         let mut mb: Vec<(f64, f64, usize)> = vec![]; // (slope, intercept, first touch) of accepted lines
+        let mut taken: Vec<Vec<usize>> = vec![];
         for k in cands {
+            // two shared pivots define the same line; a fan of lines through the same swing highs is one idea, not several
+            if taken.iter().any(|t| k.t.iter().filter(|q| t.contains(q)).count() >= 2) {
+                continue;
+            }
             // Theil-Sen refit through the touching pivots
             let pts: Vec<(f64, f64)> = k.t.iter().map(|&q| (ps[q].x as f64, ps[q].y)).collect();
             let mut slopes = vec![];
@@ -374,6 +379,7 @@ fn lines(h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> Vec<Line> {
                 continue;
             }
             mb.push((m, b, x0));
+            taken.push(k.t.clone());
             found.push(Line {
                 kind: if high { 1 } else { -1 },
                 x0,
@@ -546,6 +552,20 @@ mod tests {
         }).count();
         eprintln!("zone false-positive walks: {hits}/60");
         assert!(hits <= 12, "false-positive walks: {hits}/60");
+    }
+
+    #[test]
+    fn no_fan_of_lines_through_the_same_pivots() {
+        let cfg = Config { alpha: 1.0, nsim: 20, min_span: 20, touch_gap: 5, spread: 0.8, max_slope: 0.3, touch_tol: 0.4, tol: 0.75, ..Config::default() };
+        for seed in 0..15u64 {
+            let (h, l, c) = random_walk(200, 300 + seed);
+            let r = find_levels(&h, &l, &c, &cfg).unwrap();
+            for (i, a) in r.lines.iter().enumerate() {
+                for b in &r.lines[i + 1..] {
+                    assert!(!(a.kind == b.kind && a.x0 == b.x0 && a.x1 == b.x1), "seed {seed}: {a:?} {b:?}");
+                }
+            }
+        }
     }
 
     #[test]
