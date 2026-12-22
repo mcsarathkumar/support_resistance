@@ -2,6 +2,7 @@ pub mod core;
 pub mod modes;
 pub mod ranges;
 pub mod reaction;
+pub mod session;
 pub mod structure;
 
 #[cfg(feature = "python")]
