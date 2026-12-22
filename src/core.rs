@@ -16,9 +16,11 @@ pub struct Config {
     pub min_span: usize,
     /// Drop trendlines that end further than this many ATRs from the last close.
     pub max_dist: f64,
-    /// Minimum pivots in a zone / touches on a trendline.
+    /// Minimum pivots in a zone.
+    pub zone_touches: usize,
+    /// Minimum touches on a trendline.
     pub min_touches: usize,
-    /// Cap per output kind (zones, support lines, resistance lines).
+    /// Cap per side: zones above/below price, and support/resistance lines.
     pub max_levels: usize,
     /// Fit trendlines in log-price space.
     pub log: bool,
@@ -26,7 +28,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { k: 3, atr_n: 14, tol: 0.5, zone_width: 1.0, max_age: 250, max_dist: 5.0, min_span: 50, min_touches: 3, max_levels: 5, log: false }
+        Config { k: 3, atr_n: 14, tol: 0.5, zone_width: 1.0, max_age: 250, max_dist: 5.0, min_span: 50, zone_touches: 2, min_touches: 3, max_levels: 3, log: false }
     }
 }
 
@@ -133,7 +135,7 @@ fn zones(p: &[Pivot], a: &[f64], last_close: f64, cfg: &Config) -> Vec<Zone> {
             j += 1;
         }
         let g = &s[i..j];
-        if g.len() >= cfg.min_touches && g.iter().any(|q| q.x + cfg.max_age >= n) {
+        if g.len() >= cfg.zone_touches && g.iter().any(|q| q.x + cfg.max_age >= n) {
             let pad = 0.25 * g.iter().map(|q| a[q.x]).sum::<f64>() / g.len() as f64;
             let (lo, hi) = (g[0].y - pad, g[g.len() - 1].y + pad);
             out.push(Zone {
@@ -149,8 +151,21 @@ fn zones(p: &[Pivot], a: &[f64], last_close: f64, cfg: &Config) -> Vec<Zone> {
         i = j;
     }
     out.sort_by(|u, v| v.score.total_cmp(&u.score));
-    out.truncate(cfg.max_levels);
-    out
+    // overlap suppression, then a cap per side so old resistance can't crowd out support
+    let mut kept: Vec<Zone> = vec![];
+    let (mut above, mut below) = (0, 0);
+    for z in out {
+        if kept.iter().any(|k| z.lo < k.hi && k.lo < z.hi) {
+            continue;
+        }
+        let up = (z.lo + z.hi) / 2.0 >= last_close;
+        let n_side = if up { &mut above } else { &mut below };
+        if *n_side < cfg.max_levels {
+            *n_side += 1;
+            kept.push(z);
+        }
+    }
+    kept
 }
 
 /// `h`, `l`, `c`, `a` must already be in the fit space (log or linear).
