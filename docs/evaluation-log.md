@@ -40,3 +40,21 @@ Tools: `tools/evaluate.py` (metric), `tools/experiment.py` (other level definiti
 Under this definition of "the level held", no detector or parameter set tried produces an out-of-sample edge larger than about 1 percentage point over distance-matched random levels on NSE daily or hourly data, and trendlines are worse than random. The package finds structurally sensible levels (see the plots) but their forward bounce rate is not distinguishable from random placement. The touch-count "strength" score has no predictive value and should not be sold as one.
 
 Not tested: volume-profile levels, round numbers, weekly/higher-timeframe levels, breakout (break-through) behaviour as the signal, one-minute data, other markets, risk-adjusted trade P&L rather than bounce rate.
+
+---
+# Round 2: untried level types (`tools/experiment2.py`, `validate2.py`, `decisive.py`)
+
+| Level type | Daily train (40 sym) | Held-out | Verdict |
+|---|---|---|---|
+| Volume-profile HVN | +0.009 [+0.001,+0.018] | daily test +0.007 [-0.004,+0.016]; hourly train +0.003, test +0.004 | about zero |
+| Volume-profile LVN | +0.000 | not pursued | zero |
+| Weekly / monthly pivot clusters | +0.007 / +0.008, CIs span 0 | not pursued | zero |
+| Round numbers, coarse step | +0.021 [+0.007,+0.036] | daily test +0.000 [-0.030,+0.031]; hourly train +0.024, hourly test +0.015 [-0.016,+0.046] | inconsistent, small samples |
+| Round numbers, pre-declared decisive test, 300 symbols, daily, all bars | n=20,402 | **+0.0053 [+0.0005,+0.0103]** (fine step: +0.0061 [+0.0027,+0.0095], n=41,019) | positive but about half a percentage point |
+
+Selection caveat: about 25 definitions and 90 parameter sets were screened; some train-split wins are expected by chance, which is why only held-out and pre-declared results count.
+
+## Final conclusion
+No level definition tested yields a practically useful edge. The single most credible effect is round numbers at about +0.5 percentage point of bounce probability (statistically detectable only with 300 symbols); a trader cannot use that. Zones from pivot clusters, trendlines, volume nodes, Donchian levels and higher-timeframe pivots are indistinguishable from distance-matched random levels out-of-sample. Trendlines near price break more often than random levels.
+
+Consequences for the package: describe it as a structural level finder (what and where), not a predictor. Remove or rename the "score" (touch count has no predictive value). Do not market trendlines as support/resistance that "hold".

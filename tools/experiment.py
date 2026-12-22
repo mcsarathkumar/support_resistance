@@ -7,10 +7,10 @@ from evaluate import outcome, atr_at
 
 def evaluate_gen(uni, gen, start=250, stop=10**9, step=15, n_null=4, seed=0, boot=1000, min_bars=250):
     rng = random.Random(seed); rows = []
-    for s, (h, l, c, _) in uni:
+    for s, (h, l, c, _, v) in uni:
         for t in range(max(start, min_bars), min(stop, len(c) - ev.H), step):
             a = atr_at(h, l, c, t - 1); last = c[t - 1]
-            for up, lo, hi in gen(h[:t], l[:t], c[:t], a):
+            for up, lo, hi in gen(h[:t], l[:t], c[:t], a, v[:t]):
                 band = lambda j, lo=lo, hi=hi: (lo, hi)
                 tch, b = outcome(h, l, c, t, band, not up, a)
                 rows.append((s, 1, b))
@@ -34,13 +34,13 @@ def evaluate_gen(uni, gen, start=250, stop=10**9, step=15, n_null=4, seed=0, boo
 
 # ---- generators: (h, l, c, atr) -> [(is_resistance, lo, hi)] ----
 def donchian(N, w=0.5):
-    def g(h, l, c, a):
+    def g(h, l, c, a, v=None):
         if len(h) < N: return []
         return [(True, h[-N:].max() - w * a, h[-N:].max() + w * a), (False, l[-N:].min() - w * a, l[-N:].min() + w * a)]
     return g
 
 def single_pivots(k, last_n=250, w=0.5):
-    def g(h, l, c, a):
+    def g(h, l, c, a, v=None):
         out = []; n = len(h)
         for i in range(max(k, n - last_n), n - k):
             if h[i] == h[i - k:i + k + 1].max() and h[i] > c[-1]: out.append((True, h[i] - w * a, h[i] + w * a))
@@ -50,7 +50,7 @@ def single_pivots(k, last_n=250, w=0.5):
 
 def cluster(k, side, width=1.0, touches=3, last_n=250):
     """clusters of pivot highs only (resistance) / lows only (support) / close density."""
-    def g(h, l, c, a):
+    def g(h, l, c, a, v=None):
         n = len(h); last = c[-1]; pts = []
         for i in range(max(k, n - last_n), n - k):
             if side in ("hi", "both") and h[i] == h[i - k:i + k + 1].max(): pts.append(h[i])

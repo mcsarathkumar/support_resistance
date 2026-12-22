@@ -20,7 +20,7 @@ def load(sym, tf="1day"):
     if not fs:
         return None
     d = pd.concat(pd.read_parquet(f) for f in fs)
-    return tuple(d[k].to_numpy(float) for k in ("high", "low", "close")) + (d.timestamp.to_numpy(),)
+    return tuple(d[k].to_numpy(float) for k in ("high", "low", "close")) + (d.timestamp.to_numpy(), d.volume.to_numpy(float))
 
 
 def universe(n, seed, tf="1day"):
@@ -61,7 +61,7 @@ def outcome(h, l, c, t, band, support, a):
 
 
 def run_symbol(d, params, start, stop, step, rng, n_null=4):
-    h, l, c, _ = d
+    h, l, c, *_ = d
     rows = []  # (kind 'zone'/'line', real?, touched, bounce)
     for t in range(max(start, 250), min(stop, len(c) - H), step):
         r = sr.find_levels(h[:t], l[:t], c[:t], **params)
