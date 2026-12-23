@@ -39,6 +39,13 @@ pub struct Range {
     /// Chance the tightest qualifying window of a random walk with the same returns is at least this tight
     /// (min-statistic over all its windows, so the search itself is accounted for).
     pub p: f64,
+    /// Manipulation: the last bar inside the box whose wick pushed past the box's earlier extreme and whose close came
+    /// back inside (a stop run). With a breakout it is the one against the breakout direction; `None` if there is none.
+    pub sweep_bar: Option<usize>,
+    /// +1 the high was swept (upthrust), -1 the low was swept (spring), 0 none.
+    pub sweep_dir: i8,
+    /// Wick extreme of the sweep bar (its high for +1, its low for -1); NaN if none.
+    pub sweep_ext: f64,
 }
 
 pub struct RangeCfg {
@@ -65,6 +72,8 @@ pub struct RangeCfg {
     pub alpha: f64,
     /// Money-flow p-value needed to label a box Accumulation / Distribution instead of Range; independent of `alpha`.
     pub kind_alpha: f64,
+    /// A wick must pass the box's earlier extreme by this many ATRs to count as a sweep.
+    pub sweep_atr: f64,
     pub nsim: usize,
     pub seed: u64,
     pub lookback: usize,
@@ -72,7 +81,7 @@ pub struct RangeCfg {
 
 impl Default for RangeCfg {
     fn default() -> Self {
-        RangeCfg { atr_n: 14, min_len: 30, max_width: 4.0, er_max: 0.3, edge_tol: 0.5, touch_gap: 5, brk_atr: 0.5, brk_bars: 2, drift_bars: 30, drift_atr: 2.0, alpha: 0.05, kind_alpha: 0.05, nsim: 200, seed: 0, lookback: 500 }
+        RangeCfg { atr_n: 14, min_len: 30, max_width: 4.0, er_max: 0.3, edge_tol: 0.5, touch_gap: 5, brk_atr: 0.5, brk_bars: 2, drift_bars: 30, drift_atr: 2.0, alpha: 0.05, kind_alpha: 0.05, sweep_atr: 0.25, nsim: 200, seed: 0, lookback: 500 }
     }
 }
 
@@ -170,6 +179,26 @@ fn tightest(h: &[f64], l: &[f64], c: &[f64], cfg: &RangeCfg) -> f64 {
     (cfg.min_len.saturating_sub(1)..c.len()).filter(|&t| t + 1 >= cfg.min_len).filter_map(|t| opens(h, l, c, &a, t, cfg)).fold(f64::INFINITY, f64::min)
 }
 
+/// Last stop run inside the box (bars `start + min_len ..= end`, so the box is already known): the wick passes the
+/// highest high / lowest low of the box so far by `sweep_atr` ATRs and the close comes back inside it.
+/// With a breakout only sweeps against it count (a spring before an up-break, an upthrust before a down-break).
+fn sweep(h: &[f64], l: &[f64], c: &[f64], a: &[f64], r: &Raw, cfg: &RangeCfg) -> (Option<usize>, i8, f64) {
+    let (mut hi, mut lo, mut out) = (f64::MIN, f64::MAX, (None, 0i8, f64::NAN));
+    for u in r.start..=r.end {
+        if u >= r.start + cfg.min_len {
+            let m = cfg.sweep_atr * a[u];
+            if h[u] > hi + m && c[u] <= hi && r.breakout <= 0 {
+                out = (Some(u), 1, h[u]);
+            } else if l[u] < lo - m && c[u] >= lo && r.breakout >= 0 {
+                out = (Some(u), -1, l[u]);
+            }
+        }
+        hi = hi.max(h[u]);
+        lo = lo.min(l[u]);
+    }
+    out
+}
+
 /// Chaikin money flow: close location value (-1 close at the low, +1 at the high) weighted by volume.
 fn cmf(clv: &[f64], v: &[f64]) -> f64 {
     let tot: f64 = v.iter().sum();
@@ -230,7 +259,8 @@ pub fn find_ranges(h: &[f64], l: &[f64], c: &[f64], v: &[f64], cfg: &RangeCfg) -
         } else {
             (Kind::Range, if m >= 0.0 { p_up } else { p_dn })
         };
-        out.push(Range { start: r.start + w, end: r.end + w, confirm: r.confirm.map(|x| x + w), lo: r.lo, hi: r.hi, breakout: r.breakout, kind, cmf: m, cmf_p, drift, width_atr: r.width_atr, p });
+        let (sweep_bar, sweep_dir, sweep_ext) = sweep(h, l, c, &a, &r, cfg);
+        out.push(Range { sweep_bar: sweep_bar.map(|x| x + w), sweep_dir, sweep_ext, start: r.start + w, end: r.end + w, confirm: r.confirm.map(|x| x + w), lo: r.lo, hi: r.hi, breakout: r.breakout, kind, cmf: m, cmf_p, drift, width_atr: r.width_atr, p });
     }
     Ok(out)
 }
@@ -271,6 +301,21 @@ mod tests {
         assert_eq!(b.kind, Kind::Accumulation, "{b:?}");
         assert_eq!(b.breakout, 1);
         assert!(b.drift <= -2.0 && b.cmf > 0.0 && b.cmf_p <= 0.05, "{b:?}");
+    }
+
+    #[test]
+    fn spring_inside_the_box_is_a_sweep_before_an_upside_break() {
+        let (mut h, mut l, c, v) = series(80, 90, false, 3);
+        let low = l[110..140].iter().cloned().fold(f64::MAX, f64::min);
+        l[140] = low - 4.0; // wick far below everything so far, close unchanged
+        h[120] = h[120].min(h[119]); // keep the high side quiet
+        let r = find_ranges(&h, &l, &c, &v, &RangeCfg::default()).unwrap();
+        let b = r.iter().find(|b| b.start >= 70 && b.start < 120).unwrap_or_else(|| panic!("{r:?}"));
+        assert_eq!((b.sweep_bar, b.sweep_dir, b.breakout), (Some(140), -1, 1), "{b:?}");
+        assert_eq!(b.sweep_ext, low - 4.0);
+        // the same bar before the box is established, or in a box that breaks down, is not reported
+        let r2 = find_ranges(&h[..139], &l[..139], &c[..139], &v[..139], &RangeCfg::default()).unwrap();
+        assert!(r2.iter().all(|b| b.sweep_bar != Some(140)));
     }
 
     #[test]

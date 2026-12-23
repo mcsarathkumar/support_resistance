@@ -205,3 +205,7 @@ Conclusion: the data does not identify an "ideal" window length. The 200-bar flo
 
 ## Accumulation / distribution in the simple viewer
 `find_ranges(..., alpha=1.0, kind_alpha=0.05)`: `alpha` now only filters boxes (viewer slider); the Accumulation / Distribution label needs a prior 2-ATR trend plus a money-flow permutation p <= `kind_alpha`. Viewer: accumulation = yellow box, distribution = faint red box with a thick red line on its top edge, other boxes = dashed grey "range". Labelled boxes ignore the max-p slider. HDFCBANK / ICICIBANK / RELIANCE, 15 views: 1 labelled box (ICICIBANK 1m Distribution, money-flow -0.02, i.e. almost no flow), 0 Accumulation, the rest plain ranges.
+
+## Accumulation, manipulation, distribution (AMD) in the simple viewer
+
+`Range` now carries `sweep_bar/sweep_dir/sweep_ext`: the last bar inside a box whose wick passed the box's earlier extreme by 0.25 ATR and whose close came back inside (a stop run), against the breakout when there is one. Spring (low swept) then up-break draws a yellow A box, an orange M band and arrow, and a D leg; upthrust then down-break draws a red A box with a thick top line, M, and a D leg. A D leg whose breakout is back inside the box by the end of the window is drawn grey and labelled FAILED. Counts over HDFCBANK/ICICIBANK/RELIANCE x 5 timeframes: 7 boxes with a stop run, 5 followed by the opposite break, 2 still open. HDFCBANK 1d: the "move up" after a spring failed (price fell), which is why the failed state exists. Descriptive only; no edge tested.

@@ -183,7 +183,7 @@ mod py {
 
     /// find_ranges(high, low, close, volume, alpha=0.05, nsim=200, seed=0, lookback=500, kind_alpha=0.05)
     /// -> trading boxes: start/end/confirm(-1 while open)/breakout(1,-1,0) arrays, lo/hi/cmf/cmf_p/drift/width_atr/p arrays,
-    /// kind list: Accumulation / Distribution / Range. Only boxes with p <= alpha are returned; the Accumulation/Distribution label needs money-flow p <= kind_alpha.
+    /// sweep_bar(-1 none)/sweep_dir(+1 high swept, -1 low swept)/sweep_ext: the last stop run inside the box, against the breakout when there is one; kind list: Accumulation / Distribution / Range. Only boxes with p <= alpha are returned; the Accumulation/Distribution label needs money-flow p <= kind_alpha.
     #[pyfunction]
     #[pyo3(signature = (high, low, close, volume, alpha=0.05, nsim=200, seed=0, lookback=500, kind_alpha=0.05))]
     fn find_ranges<'py>(
@@ -210,6 +210,9 @@ mod py {
         for (k, f) in [("lo", (|v| v.lo) as fn(&crate::ranges::Range) -> f64), ("hi", |v| v.hi), ("cmf", |v| v.cmf), ("cmf_p", |v| v.cmf_p), ("drift", |v| v.drift), ("width_atr", |v| v.width_atr), ("p", |v| v.p)] {
             out.set_item(k, d(f))?;
         }
+        out.set_item("sweep_bar", r.iter().map(|v| v.sweep_bar.map_or(-1, |c| c as i64)).collect::<Vec<_>>().into_pyarray(py))?;
+        out.set_item("sweep_dir", r.iter().map(|v| v.sweep_dir).collect::<Vec<_>>().into_pyarray(py))?;
+        out.set_item("sweep_ext", d(|v| v.sweep_ext))?;
         out.set_item("kind", r.iter().map(|v| format!("{:?}", v.kind)).collect::<Vec<_>>())?;
         Ok(out)
     }
