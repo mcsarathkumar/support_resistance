@@ -108,6 +108,18 @@ const LAYERS = {
     s.setData(l.points.map(p => ({ time: p[0], value: p[1] })).sort((a, b) => (a.time < b.time ? -1 : 1)));
     c.extra.push(s);
   }),
+  rsi: (c, L) => {                                              // Wilder RSI of the closes, in its own pane; value at bar i uses closes up to i only
+    const n = L.period || 14, cl = c.bars.map(b => b[4]), out = [];
+    let g = 0, d = 0;
+    for (let i = 1; i < cl.length; i++) {
+      const ch = cl[i] - cl[i - 1], up = Math.max(ch, 0), dn = Math.max(-ch, 0);
+      if (i <= n) { g += up / n; d += dn / n; } else { g = (g * (n - 1) + up) / n; d = (d * (n - 1) + dn) / n; }
+      if (i >= n) out.push({ time: c.bars[i][0], value: d === 0 ? 100 : 100 - 100 / (1 + g / d) });
+    }
+    const s = c.chart.addSeries(LW.LineSeries, { color: L.color || '#7e57c2', lineWidth: 1, priceLineVisible: false, title: 'RSI ' + n }, 1);
+    s.setData(out); [30, 70].forEach(p => s.createPriceLine({ price: p, color: '#b0b6c3', lineWidth: 1, lineStyle: STYLE.dashed, axisLabelVisible: false }));
+    const ps = c.chart.panes(); ps[0]?.setStretchFactor(4); ps[1]?.setStretchFactor(1); c.extra.push(s);
+  },
   markers: (c, L) => L.items.forEach(m => c.markers.push({
     time: m.time, position: m.position || 'aboveBar', shape: m.shape || 'circle', color: m.color || '#444', text: m.text || '' })),
 };
@@ -153,7 +165,7 @@ function render(rebuildToggles = true) {
     vol.setData(v.bars.map(b => ({ time: b[0], value: b[5] })));
     extra.push(vol);
   }
-  const ctx = { chart, candle, extra, markers: [], t0: v.bars[0][0], t1: v.bars[v.bars.length - 1][0] }, problems = [];
+  const ctx = { chart, candle, extra, bars: v.bars, markers: [], t0: v.bars[0][0], t1: v.bars[v.bars.length - 1][0] }, problems = [];
   let withP = 0, shown = 0;                                                // items carrying a "p" can be filtered live by the slider
   v.layers.forEach(L => {
     if (!enabled[L.group || L.id]) return;

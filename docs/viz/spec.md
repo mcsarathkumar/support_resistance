@@ -74,3 +74,4 @@ Then wrap them as `{"id": "zones", "name": "Zones", "type": "zones", "items": zo
 
 - Rect: `full: true` draws a full-height column (ignores `lo`/`hi`); `strip: true` draws a thin bar along the top of the pane with `label` inside; `hedges: true` draws only the top and bottom edges, `edgeWidth` sets their thickness; `stroke: null` draws no outline.
 - Layers with the same `group` share one toggle named `groupName` (used for the A -> M -> D drawing, which mixes rects, lines and markers).
+- Layer type `rsi` (`period`, default 14; `items: []`): Wilder RSI of the closes in its own pane under the price, with dashed 30/70 lines. Computed in the browser from the spec's bars, value at each bar uses closes up to that bar only.
