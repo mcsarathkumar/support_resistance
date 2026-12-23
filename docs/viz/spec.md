@@ -69,3 +69,8 @@ labels = [{"time": dates[b], "position": "aboveBar" if hi else "belowBar", "shap
 ```
 
 Then wrap them as `{"id": "zones", "name": "Zones", "type": "zones", "items": zones}` etc. and dump the spec as JSON.
+
+## Extra rect options and layer groups
+
+- Rect: `full: true` draws a full-height column (ignores `lo`/`hi`); `strip: true` draws a thin bar along the top of the pane with `label` inside; `hedges: true` draws only the top and bottom edges, `edgeWidth` sets their thickness; `stroke: null` draws no outline.
+- Layers with the same `group` share one toggle named `groupName` (used for the A -> M -> D drawing, which mixes rects, lines and markers).

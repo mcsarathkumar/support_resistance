@@ -73,13 +73,20 @@ class RectPrimitive {                       // rectangle between two times and t
         const ts = self.chart.timeScale();
         const x = t => { const v = ts.timeToCoordinate(t); return v !== null ? v : (t < self.t0 ? 0 : s.bitmapSize.width / s.horizontalPixelRatio); };
         const x1 = x(r.t0) * s.horizontalPixelRatio, x2 = x(r.t1) * s.horizontalPixelRatio;
-        const y1 = self.series.priceToCoordinate(r.hi) * s.verticalPixelRatio, y2 = self.series.priceToCoordinate(r.lo) * s.verticalPixelRatio;
+        const P = s.verticalPixelRatio;
+        let y1 = self.series.priceToCoordinate(r.hi) * P, y2 = self.series.priceToCoordinate(r.lo) * P;
+        if (r.full) { y1 = 0; y2 = s.bitmapSize.height; }                    // full-height column
+        if (r.strip) { y1 = 5 * P; y2 = 19 * P; }                            // thin bar along the top of the pane
         if (![x1, x2, y1, y2].every(Number.isFinite)) return;
         const c = s.context, w = Math.max(1, x2 - x1), h = Math.max(1, y2 - y1);
         if (r.fill) { c.fillStyle = r.fill; c.fillRect(x1, y1, w, h); }
-        c.strokeStyle = r.stroke || 'rgba(0,0,0,0.4)'; c.lineWidth = Math.max(1, Math.round(s.verticalPixelRatio));
-        c.setLineDash(r.dash ? [6 * s.verticalPixelRatio, 4 * s.verticalPixelRatio] : []);
-        c.strokeRect(x1 + 0.5, y1 + 0.5, w, h);
+        if (r.stroke !== null) {
+          c.strokeStyle = r.stroke || 'rgba(0,0,0,0.4)'; c.lineWidth = Math.max(1, Math.round((r.edgeWidth || 1) * P));
+          c.setLineDash(r.dash ? [6 * P, 4 * P] : []);
+          if (r.hedges) { c.beginPath(); c.moveTo(x1, y1); c.lineTo(x1 + w, y1); c.moveTo(x1, y1 + h); c.lineTo(x1 + w, y1 + h); c.stroke(); }   // top and bottom edges only
+          else c.strokeRect(x1 + 0.5, y1 + 0.5, w, h);
+        }
+        if (r.strip && r.label) { c.fillStyle = r.textColor || '#fff'; c.font = `bold ${Math.round(11 * P)}px system-ui, sans-serif`; c.textBaseline = 'middle'; c.fillText(r.label, x1 + 4 * s.horizontalPixelRatio, y1 + h / 2); c.textBaseline = 'alphabetic'; return; }
         if (r.label) { c.fillStyle = r.stroke || '#444'; c.font = `${r.bold ? 'bold ' : ''}${Math.round((r.bold ? 13 : 11) * s.verticalPixelRatio)}px system-ui, sans-serif`; c.fillText(r.label, x1 + 4 * s.horizontalPixelRatio, r.labelAbove ? y1 - 6 * s.verticalPixelRatio : r.labelBottom ? y1 + h - 5 * s.verticalPixelRatio : y1 + 13 * s.verticalPixelRatio); }
       });
     } }) }];
@@ -115,14 +122,16 @@ function currentView() {
 }
 
 function renderToggles(v) {
-  $('toggles').replaceChildren();
+  $('toggles').replaceChildren(); renderToggles.seen = new Set();
   v.layers.forEach(L => {
-    if (!(L.id in enabled)) enabled[L.id] = L.default !== false;
+    const key = L.group || L.id;                                   // layers sharing a "group" share one toggle
+    if (!(key in enabled)) enabled[key] = L.default !== false;
+    if (renderToggles.seen.has(key)) return; renderToggles.seen.add(key);
     const lab = document.createElement('label'), cb = document.createElement('input'), sw = document.createElement('span');
-    cb.type = 'checkbox'; cb.checked = enabled[L.id];
-    cb.onchange = () => { enabled[L.id] = cb.checked; render(false); };
+    cb.type = 'checkbox'; cb.checked = enabled[key];
+    cb.onchange = () => { enabled[key] = cb.checked; render(false); };
     sw.className = 'sw'; sw.style.background = L.swatch || '#999';
-    lab.append(cb, sw, document.createTextNode(L.name || L.id));
+    lab.append(cb, sw, document.createTextNode(L.groupName || L.name || L.id));
     $('toggles').append(lab);
   });
 }
@@ -147,7 +156,7 @@ function render(rebuildToggles = true) {
   const ctx = { chart, candle, extra, markers: [], t0: v.bars[0][0], t1: v.bars[v.bars.length - 1][0] }, problems = [];
   let withP = 0, shown = 0;                                                // items carrying a "p" can be filtered live by the slider
   v.layers.forEach(L => {
-    if (!enabled[L.id]) return;
+    if (!enabled[L.group || L.id]) return;
     if (L.items.some(it => typeof it.p === 'number')) {
       withP += L.items.length; L = { ...L, items: L.items.filter(it => typeof it.p !== 'number' || it.p <= pmax + 1e-9) }; shown += L.items.length;
     }
