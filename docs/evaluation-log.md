@@ -209,3 +209,8 @@ Conclusion: the data does not identify an "ideal" window length. The 200-bar flo
 ## Accumulation, manipulation, distribution (AMD) in the simple viewer
 
 `Range` now carries `sweep_bar/sweep_dir/sweep_ext`: the last bar inside a box whose wick passed the box's earlier extreme by 0.25 ATR and whose close came back inside (a stop run), against the breakout when there is one. Spring (low swept) then up-break draws a yellow A box, an orange M band and arrow, and a D leg; upthrust then down-break draws a red A box with a thick top line, M, and a D leg. A D leg whose breakout is back inside the box by the end of the window is drawn grey and labelled FAILED. Counts over HDFCBANK/ICICIBANK/RELIANCE x 5 timeframes: 7 boxes with a stop run, 5 followed by the opposite break, 2 still open. HDFCBANK 1d: the "move up" after a spring failed (price fell), which is why the failed state exists. Descriptive only; no edge tested.
+
+## Round 12: five more stocks, and AMD against shuffled data
+
+TCS, INFY, SBIN, ITC, LT plotted on 1m/5m/15m/1h/1d (25 views): 0 zones with p <= 0.05 (closest TCS 5m, p = 0.08); 12 boxes with a stop run.
+AMD vs shuffled bars (50 Nifty stocks, 6 non-overlapping 375-bar 5m windows each = 300 windows, shuffle = bar returns and wick shapes permuted): real 905 boxes, 185 complete sweep-then-opposite-break (20.4%), 78% still beyond the box edge 10 bars after the break; shuffled 931 boxes, 169 complete (18.2%), 75% held. The difference is within noise, so the A -> M -> D pattern appears in random data as often as in real data. The drawing is descriptive only.
