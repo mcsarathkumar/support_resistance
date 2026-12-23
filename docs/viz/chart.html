@@ -117,7 +117,10 @@ const LAYERS = {
       if (i >= n) out.push({ time: c.bars[i][0], value: d === 0 ? 100 : 100 - 100 / (1 + g / d) });
     }
     const s = c.chart.addSeries(LW.LineSeries, { color: L.color || '#7e57c2', lineWidth: 1, priceLineVisible: false, title: 'RSI ' + n }, 1);
-    s.setData(out); [30, 70].forEach(p => s.createPriceLine({ price: p, color: '#b0b6c3', lineWidth: 1, lineStyle: STYLE.dashed, axisLabelVisible: false }));
+    s.setData(out);
+    const m = L.sma ?? 14, sm = out.map((_, i) => i + 1 >= m ? { time: out[i].time, value: out.slice(i + 1 - m, i + 1).reduce((a, x) => a + x.value, 0) / m } : null).filter(Boolean);   // simple mean of the last m RSI values
+    if (m > 0) { const q = c.chart.addSeries(LW.LineSeries, { color: '#f5a623', lineWidth: 1, priceLineVisible: false, title: 'SMA ' + m }, 1); q.setData(sm); c.extra.push(q); }
+    [30, 50, 70].forEach(p => s.createPriceLine({ price: p, color: '#b0b6c3', lineWidth: 1, lineStyle: STYLE.dashed, axisLabelVisible: false }));
     const ps = c.chart.panes(); ps[0]?.setStretchFactor(4); ps[1]?.setStretchFactor(1); c.extra.push(s);
   },
   markers: (c, L) => L.items.forEach(m => c.markers.push({
