@@ -108,6 +108,14 @@ const LAYERS = {
     s.setData(l.points.map(p => ({ time: p[0], value: p[1] })).sort((a, b) => (a.time < b.time ? -1 : 1)));
     c.extra.push(s);
   }),
+  ema: (c, L) => {                                              // EMA of the closes on the price pane, seeded with the SMA of the first n closes; value at bar i uses closes up to i only
+    const n = L.period || 9, k = 2 / (n + 1), out = []; let e = 0;
+    c.bars.forEach((b, i) => {
+      if (i < n - 1) e += b[4] / n; else if (i === n - 1) { e += b[4] / n; out.push({ time: b[0], value: e }); } else { e = b[4] * k + e * (1 - k); out.push({ time: b[0], value: e }); }
+    });
+    const s = c.chart.addSeries(LW.LineSeries, { color: L.color || '#2962ff', lineWidth: 1, priceLineVisible: false, lastValueVisible: true, title: 'EMA ' + n, crosshairMarkerVisible: false, autoscaleInfoProvider: () => null });
+    s.setData(out); c.extra.push(s);
+  },
   rsi: (c, L) => {                                              // Wilder RSI of the closes, in its own pane; value at bar i uses closes up to i only
     const n = L.period || 14, cl = c.bars.map(b => b[4]), out = [];
     let g = 0, d = 0;
