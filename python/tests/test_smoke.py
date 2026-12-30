@@ -65,4 +65,4 @@ def test_bad_parameters_and_prices_raise():
     with pytest.raises(ValueError):  # a series crossing zero (spread) would give NaN null paths and fake significance
         sr.find_levels(h - 100, l - 100, c - 100)
     with pytest.raises(ValueError):
-        sr.find_reference_levels(c, h, l, c, np.ones(300), np.arange(300) // 30, round_step=0.001)
+        sr.find_reference_levels(c, h, l, c, np.ones(300), (np.arange(300) // 30).astype("int64"), round_step=0.001)
