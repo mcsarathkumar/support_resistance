@@ -1,0 +1,58 @@
+name: wheels
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  wheels:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest,    target: x86_64,               arch: x64 }
+          - { os: ubuntu-24.04-arm, target: aarch64,              arch: arm64 }
+          - { os: macos-latest,     target: aarch64-apple-darwin, arch: arm64 }
+          - { os: macos-latest,     target: x86_64-apple-darwin,  arch: arm64 }
+          - { os: windows-latest,   target: x64,                  arch: x64 }
+          - { os: windows-latest,   target: x86,                  arch: x86 }
+          - { os: windows-11-arm,   target: aarch64,              arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: ${{ matrix.arch }}
+      - uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          args: --release --out dist
+          manylinux: auto
+      # the Intel Mac wheel is cross-built on an ARM runner, so it is not tested
+      - if: matrix.target != 'x86_64-apple-darwin'
+        shell: bash
+        run: |
+          # the last 32-bit Windows pandas was built against numpy 1.x
+          numpy=numpy
+          if [ "${{ matrix.target }}" = x86 ]; then numpy="numpy<2"; fi
+          pip install --only-binary=:all: "$numpy" pandas pytest
+          pip install --no-index --no-deps --find-links dist support_resistance
+          pytest python/tests
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.os }}-${{ matrix.target }}
+          path: dist
+
+  sdist:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: PyO3/maturin-action@v1
+        with:
+          command: sdist
+          args: --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdist
+          path: dist
