@@ -7,7 +7,7 @@ Built: ATR, pivots, zones, trendlines, permutation p-values with a volatility-aw
 |---|---|
 | Multi-scale pivots | levels visibly missing at other swing sizes |
 | Volume profile / HVN-LVN | user wants volume levels |
-| Channels, wedges, triangles | after trendlines show an edge (none found so far) |
+| Channels (wedges and triangles are built: `chartpatterns.rs`) | user asks for them |
 | Arrow input/output | pandas->numpy copy shows up in profiling |
 | rayon batch across symbols | scanning many symbols is a real workload |
 | Streaming `update(bar)` | live use |

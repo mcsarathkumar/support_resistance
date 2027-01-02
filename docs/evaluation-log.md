@@ -214,3 +214,11 @@ Conclusion: the data does not identify an "ideal" window length. The 200-bar flo
 
 TCS, INFY, SBIN, ITC, LT plotted on 1m/5m/15m/1h/1d (25 views): 0 zones with p <= 0.05 (closest TCS 5m, p = 0.08); 12 boxes with a stop run.
 AMD vs shuffled bars (50 Nifty stocks, 6 non-overlapping 375-bar 5m windows each = 300 windows, shuffle = bar returns and wick shapes permuted): real 905 boxes, 185 complete sweep-then-opposite-break (20.4%), 78% still beyond the box edge 10 bars after the break; shuffled 931 boxes, 169 complete (18.2%), 75% held. The difference is within noise, so the A -> M -> D pattern appears in random data as often as in real data. The drawing is descriptive only.
+
+## Round 13: chart patterns with entry, stop and target (scratch `study.py`)
+
+`find_chart_patterns` on 3m and 5m bars of Nifty 50 and 49 constituents, 2022-2026. Entry at the break close or retest close, exit at target, stop (stop wins a tie) or session close. Control: 60 random entries per trade, same symbol, half, time of day, direction, and stop/target in ATRs. "Beats random" = mean R edge with a symbol-bootstrap 95% interval above 0 and positive in both halves (before / after 2024-07).
+- Bull flag (break and retest) and bull pennant (break) beat random on both timeframes: edge +0.03 to +0.09 R. Bull pennant retest passes on 5m only; rising wedge retest on 3m only (borderline).
+- No other pattern / entry does. Bear flags and pennants, the mirror images, do not, so this may be long-side momentum rather than the shape.
+- Gross R of the winners is 0.01 to 0.07. Median stop distance is 0.4-0.5% of price, so an assumed 0.05% round-trip cost (about 0.1 R) removes all of it.
+- 64 combinations were tried; one or two passes are expected by luck. Thresholds were not tuned.

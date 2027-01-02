@@ -66,3 +66,21 @@ def test_bad_parameters_and_prices_raise():
         sr.find_levels(h - 100, l - 100, c - 100)
     with pytest.raises(ValueError):
         sr.find_reference_levels(c, h, l, c, np.ones(300), (np.arange(300) // 30).astype("int64"), round_step=0.001)
+
+
+def test_candlestick_patterns():
+    o = np.array([100 - 2.0 * i for i in range(7)] + [85.0])
+    c = np.r_[o[:7] - 2, 85.5]
+    h = np.r_[o[:7] + 0.2, 85.6]
+    l = np.r_[c[:7] - 0.2, 82.0]
+    r = sr.find_patterns(o, h, l, c, np.zeros(8, dtype="int64"))
+    assert list(r["bar"]) == [7] and r["pattern"] == ["Hammer"] and list(r["bullish"]) == [True]
+
+
+def test_chart_patterns():
+    turns = [100, 120, 110, 120, 95]  # double top, neckline 110
+    close = np.concatenate([[100.0]] + [np.linspace(a, b, 11)[1:] for a, b in zip(turns, turns[1:])])
+    r = sr.find_chart_patterns(close + 0.2, close - 0.2, close)
+    i = r["pattern"].index("DoubleTop")
+    assert r["up"][i] == -1 and r["break"][i] >= r["known"][i]
+    assert r["target"][i] < close[r["break"][i]] < r["stop"][i]

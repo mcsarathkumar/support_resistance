@@ -55,6 +55,11 @@ t = len(close)                                   # "as of" bar count (use len(cl
 lv = sr.find_levels(high[:t], low[:t], close[:t])
 md = sr.find_modes(high[:t], low[:t], close[:t], 2.0, 0.5, 500, 100, t)
 st = sr.find_structure(high[:t], low[:t], close[:t])
+cp = sr.find_chart_patterns(high[:t], low[:t], close[:t])  # draw points / trigger as `lines`, break / retest as `markers`
+pt = sr.find_patterns(open[:t], high[:t], low[:t], close[:t])   # day=int64 session ids for intraday
+
+candles = [{"time": dates[b], "position": "belowBar" if up else "aboveBar", "shape": "circle", "color": "#0277bd" if up else "#ad1457", "text": name}
+           for b, name, up in zip(pt["bar"], pt["pattern"], pt["bullish"])]
 
 zones = [{"lo": a, "hi": b, "color": {-1: "rgba(42,157,63,.2)", 0: "rgba(224,160,0,.22)", 1: "rgba(214,39,40,.2)"}[int(k)]}
          for a, b, k in zip(lv["zones"]["lo"], lv["zones"]["hi"], lv["zones"]["kind"])]
@@ -76,3 +81,5 @@ Then wrap them as `{"id": "zones", "name": "Zones", "type": "zones", "items": zo
 - Layers with the same `group` share one toggle named `groupName` (used for the A -> M -> D drawing, which mixes rects, lines and markers).
 - Layer type `rsi` (`period`, default 14; `sma`, default 14, 0 = off; `items: []`): Wilder RSI of the closes in its own pane under the price, with an orange simple moving average of the RSI and dashed 30/50/70 lines. Computed in the browser from the spec's bars, value at each bar uses closes up to that bar only.
 - Layer type `ema` (`period`, default 9; `items: []`): EMA of the closes on the price pane, seeded with the SMA of the first `period` closes. Causal: the value at a bar uses closes up to that bar only.
+- Layer type `dmi` (`period`, default 14; `items: []`): Wilder directional index in its own pane under the price (and under RSI when on): green +DI, red -DI, dark ADX and a dashed 25 line. Computed in the browser; value at each bar uses bars up to that bar only. ADX first appears at bar 2 x period - 1.
+- Layer type `oi`: option open interest by strike, drawn from the right edge (call bars above the strike, put bars below, the largest of each highlighted) as of the right-most visible candle, so it changes while scrolling. `items`: one per session `{expiry, t: [bar times], k: [strikes], ce: [bar][strike], pe: [bar][strike]}`; the value for a bar must be the OI known at that bar's close. Spec-level `rightPad` leaves that many empty bars at the right.

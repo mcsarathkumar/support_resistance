@@ -93,6 +93,53 @@ class RectPrimitive {                       // rectangle between two times and t
   }
 }
 
+// Open interest by strike as of the right-most visible candle: call bars above each strike, put bars below, from the right
+// edge. items: one per session {expiry, t: [bar times], k: [strikes], ce: [bar][strike], pe: [bar][strike]}.
+class OiPrimitive {
+  constructor(items, bars) { this.items = items; this.bars = bars; }
+  attached(p) { this.series = p.series; this.chart = p.chart; }
+  detached() {}
+  at() {                                                     // {item, j, i} for the right-most visible candle, or null
+    const r = this.chart.timeScale().getVisibleLogicalRange();
+    if (!r) return null;
+    const i = Math.max(0, Math.min(this.bars.length - 1, Math.floor(r.to))), t = this.bars[i][0];
+    for (const item of this.items) { const j = item.t.indexOf(t); if (j >= 0) return { item, j, i }; }
+    return null;
+  }
+  paneViews() {
+    const self = this;
+    return [{ zOrder: () => 'top', renderer: () => ({ draw(target) {
+      target.useMediaCoordinateSpace(({ context: c, mediaSize }) => {
+        const now = self.at();
+        if (!now) return;
+        const { item, j, i } = now, W = mediaSize.width, y = v => self.series.priceToCoordinate(v);
+        const ce = item.ce[j], pe = item.pe[j], most = Math.max(...ce, ...pe) || 1, step = Math.min(...item.k.slice(1).map((k, n) => k - item.k[n]));
+        const y0 = y(item.k[0]), y1 = y(item.k[0] + step);
+        if (y0 === null || y1 === null) return;
+        const h = Math.max(1, Math.abs(y0 - y1) * 0.4), lakh = v => (v / 1e5).toFixed(1) + 'L', signed = v => (v < 0 ? '' : '+') + lakh(v);
+        const top = v => v.indexOf(Math.max(...v)), ic = top(ce), ip = top(pe);
+        item.k.forEach((k, n) => {
+          const yy = y(k);
+          if (yy === null) return;
+          c.fillStyle = n === ic ? 'rgba(198,40,40,.85)' : 'rgba(198,40,40,.38)'; c.fillRect(W - ce[n] / most * W * 0.25, yy - h, ce[n] / most * W * 0.25, h);
+          c.fillStyle = n === ip ? 'rgba(27,127,58,.85)' : 'rgba(27,127,58,.38)'; c.fillRect(W - pe[n] / most * W * 0.25, yy, pe[n] / most * W * 0.25, h);
+        });
+        c.font = '11px system-ui, sans-serif'; c.setLineDash([2, 3]);
+        [[ic, ce, '#c62828', 'max call OI'], [ip, pe, '#1b7f3a', 'max put OI']].forEach(([n, v, col, name]) => {
+          const yy = y(item.k[n]);
+          if (yy === null) return;
+          c.strokeStyle = c.fillStyle = col; c.beginPath(); c.moveTo(0, yy); c.lineTo(W, yy); c.stroke();
+          c.fillText(`${name} ${item.k[n]}: ${lakh(v[n])} (${signed(v[n] - (name === 'max call OI' ? item.ce : item.pe)[0][n])} today)`, 6, yy - 4);
+        });
+        c.setLineDash([]);
+        const d = new Date(self.bars[i][0] * 1000).toISOString();
+        c.fillStyle = '#1d2330'; c.font = 'bold 12px system-ui, sans-serif';
+        c.fillText(`OI at ${d.slice(8, 10)}/${d.slice(5, 7)} ${d.slice(11, 16)} candle close · expiry ${item.expiry} · max call ${item.k[ic]} (${lakh(ce[ic])}, ${signed(ce[ic] - item.ce[0][ic])}) · max put ${item.k[ip]} (${lakh(pe[ip])}, ${signed(pe[ip] - item.pe[0][ip])})`, 6, 36);
+      });
+    } }) }];
+  }
+}
+
 /* One renderer per layer type: (ctx, layer) where ctx = { chart, candle, extra[], markers[] }. */
 const LAYERS = {
   zones: (c, L) => L.items.forEach(z => c.candle.attachPrimitive(new ZonePrimitive(z.lo, z.hi, z.color || 'rgba(31,79,216,0.15)'))),
@@ -131,6 +178,29 @@ const LAYERS = {
     [30, 50, 70].forEach(p => s.createPriceLine({ price: p, color: '#b0b6c3', lineWidth: 1, lineStyle: STYLE.dashed, axisLabelVisible: false }));
     const ps = c.chart.panes(); ps[0]?.setStretchFactor(4); ps[1]?.setStretchFactor(1); c.extra.push(s);
   },
+  dmi: (c, L) => {                                              // Wilder +DI / -DI / ADX in its own pane; value at bar i uses bars up to i only
+    const n = L.period || 14, plus = [], minus = [], adx = [];
+    let tr = 0, up = 0, dn = 0, a = 0;
+    for (let i = 1; i < c.bars.length; i++) {
+      const [t, , hi, lo] = c.bars[i], [, , ph, pl, pc] = c.bars[i - 1], u = hi - ph, d = pl - lo;
+      const keep = i <= n ? 1 : 1 - 1 / n;                      // plain sum for the first n bars, then Wilder smoothing
+      tr = tr * keep + Math.max(hi - lo, Math.abs(hi - pc), Math.abs(lo - pc));
+      up = up * keep + (u > d && u > 0 ? u : 0);
+      dn = dn * keep + (d > u && d > 0 ? d : 0);
+      if (i < n) continue;
+      const p = tr ? 100 * up / tr : 0, m = tr ? 100 * dn / tr : 0, dx = p + m ? 100 * Math.abs(p - m) / (p + m) : 0;
+      plus.push({ time: t, value: p }); minus.push({ time: t, value: m });
+      const k = i - n + 1;                                      // ADX: mean of the first n DX values, then Wilder smoothing
+      a = k <= n ? a + dx / n : (a * (n - 1) + dx) / n;
+      if (k >= n) adx.push({ time: t, value: a });
+    }
+    const pane = c.chart.panes().length;                        // next free pane, below RSI when that is on
+    const add = (data, color, title, width) => { const s = c.chart.addSeries(LW.LineSeries, { color, lineWidth: width, priceLineVisible: false, title, crosshairMarkerVisible: false }, pane); s.setData(data); c.extra.push(s); return s; };
+    add(plus, '#1b7f3a', '+DI ' + n, 1); add(minus, '#c62828', '-DI ' + n, 1);
+    add(adx, '#1d2330', 'ADX ' + n, 2).createPriceLine({ price: 25, color: '#b0b6c3', lineWidth: 1, lineStyle: STYLE.dashed, axisLabelVisible: false });
+    c.chart.panes().forEach((p, i) => p.setStretchFactor(i ? 1 : 4));
+  },
+  oi: (c, L) => c.candle.attachPrimitive(new OiPrimitive(L.items, c.bars)),
   markers: (c, L) => L.items.forEach(m => c.markers.push({
     time: m.time, position: m.position || 'aboveBar', shape: m.shape || 'circle', color: m.color || '#444', text: m.text || '' })),
 };
@@ -189,7 +259,7 @@ function render(rebuildToggles = true) {
   ctx.markers.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
   try { markersApi = LW.createSeriesMarkers(candle, ctx.markers); } catch (e) { problems.push('markers: ' + e.message); }
   const nb = v.bars.length, fb = spec.focus;                      // optional "focus": initially show only the last N bars
-  if (fb && fb < nb) chart.timeScale().setVisibleLogicalRange({ from: nb - fb, to: nb + 3 }); else chart.timeScale().fitContent();
+  if ((fb && fb < nb) || spec.rightPad) chart.timeScale().setVisibleLogicalRange({ from: fb && fb < nb ? nb - fb : 0, to: nb + (spec.rightPad || 3) }); else chart.timeScale().fitContent();
   $('pwrap').hidden = !withP; $('pval').textContent = `${pmax.toFixed(2)} (${shown} of ${withP} shown)`;
   $('info').textContent = v.info; $('note').textContent = v.note;
   if (problems.length) fail(problems.join('\n'));

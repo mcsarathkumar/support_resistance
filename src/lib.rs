@@ -1,5 +1,7 @@
 pub mod core;
 pub mod modes;
+pub mod patterns;
+pub mod chartpatterns;
 pub mod ranges;
 pub mod reaction;
 pub mod session;
@@ -261,9 +263,56 @@ mod py {
         Ok(out)
     }
 
+    /// find_patterns(open, high, low, close, day=None) -> {"bar": ndarray, "pattern": list[str], "bullish": ndarray}
+    /// Reversal candlestick patterns, listed at the bar that completes them. pattern: Hammer / HangingMan / InvertedHammer /
+    /// ShootingStar / BullishEngulfing / BearishEngulfing / PiercingLine / DarkCloudCover / MorningStar / EveningStar.
+    /// day: int64 session id per bar (e.g. YYYYMMDD); a pattern and the move before it never cross sessions.
+    #[pyfunction]
+    #[pyo3(signature = (open, high, low, close, day=None))]
+    fn find_patterns<'py>(
+        py: Python<'py>,
+        open: PyReadonlyArray1<'py, f64>,
+        high: PyReadonlyArray1<'py, f64>,
+        low: PyReadonlyArray1<'py, f64>,
+        close: PyReadonlyArray1<'py, f64>,
+        day: Option<PyReadonlyArray1<'py, i64>>,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let d = day.as_ref().map(|v| v.as_slice()).transpose()?;
+        let r = crate::patterns::find_patterns(open.as_slice()?, high.as_slice()?, low.as_slice()?, close.as_slice()?, d).map_err(PyValueError::new_err)?;
+        let out = PyDict::new(py);
+        out.set_item("bar", r.iter().map(|x| x.bar as u64).collect::<Vec<_>>().into_pyarray(py))?;
+        out.set_item("pattern", r.iter().map(|x| format!("{:?}", x.pattern)).collect::<Vec<_>>())?;
+        out.set_item("bullish", r.iter().map(|x| x.pattern.bullish()).collect::<Vec<_>>().into_pyarray(py))?;
+        Ok(out)
+    }
+
+    /// find_chart_patterns(high, low, close) -> dict of per-pattern lists: pattern, points [(bar, price)], known,
+    /// up (1 / -1 / 0 = not broken yet), break, retest (-1 = none), stop, target, trigger_x, trigger_y, trigger_slope
+    /// (the line a close must pass: trigger_y + trigger_slope * (bar - trigger_x)). A shape is knowable from `known`.
+    #[pyfunction]
+    fn find_chart_patterns<'py>(py: Python<'py>, high: PyReadonlyArray1<'py, f64>, low: PyReadonlyArray1<'py, f64>, close: PyReadonlyArray1<'py, f64>) -> PyResult<Bound<'py, PyDict>> {
+        let r = crate::chartpatterns::find_chart_patterns(high.as_slice()?, low.as_slice()?, close.as_slice()?).map_err(PyValueError::new_err)?;
+        let bar = |v: Option<usize>| v.map_or(-1, |b| b as i64);
+        let out = PyDict::new(py);
+        out.set_item("pattern", r.iter().map(|x| format!("{:?}", x.pattern)).collect::<Vec<_>>())?;
+        out.set_item("points", r.iter().map(|x| x.points.clone()).collect::<Vec<_>>())?;
+        out.set_item("known", r.iter().map(|x| x.known).collect::<Vec<_>>())?;
+        out.set_item("up", r.iter().map(|x| x.up.map_or(0, |u| if u { 1 } else { -1 })).collect::<Vec<i32>>())?;
+        out.set_item("break", r.iter().map(|x| bar(x.brk)).collect::<Vec<_>>())?;
+        out.set_item("retest", r.iter().map(|x| bar(x.retest)).collect::<Vec<_>>())?;
+        out.set_item("stop", r.iter().map(|x| x.stop).collect::<Vec<_>>())?;
+        out.set_item("target", r.iter().map(|x| x.target).collect::<Vec<_>>())?;
+        out.set_item("trigger_x", r.iter().map(|x| x.trigger.map_or(-1, |t| t.x as i64)).collect::<Vec<_>>())?;
+        out.set_item("trigger_y", r.iter().map(|x| x.trigger.map_or(f64::NAN, |t| t.y)).collect::<Vec<_>>())?;
+        out.set_item("trigger_slope", r.iter().map(|x| x.trigger.map_or(0.0, |t| t.m)).collect::<Vec<_>>())?;
+        Ok(out)
+    }
+
     #[pymodule]
     fn support_resistance(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_function(wrap_pyfunction!(find_levels, m)?)?;
+        m.add_function(wrap_pyfunction!(find_patterns, m)?)?;
+        m.add_function(wrap_pyfunction!(find_chart_patterns, m)?)?;
         m.add_function(wrap_pyfunction!(find_modes, m)?)?;
         m.add_function(wrap_pyfunction!(find_ranges, m)?)?;
         m.add_function(wrap_pyfunction!(find_reference_levels, m)?)?;
