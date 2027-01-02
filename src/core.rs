@@ -232,7 +232,7 @@ fn clusters(p: &[Pivot], a: &[f64], c: &[f64], cfg: &Config) -> Vec<Cluster> {
         let end = brk.unwrap_or(n - 1);
         let mut t: Vec<Pivot> = vec![];
         for q in g.iter().filter(|q| q.x < end) {
-            if t.last().map_or(true, |l| q.x - l.x >= cfg.touch_gap) {
+            if t.last().is_none_or(|l| q.x - l.x >= cfg.touch_gap) {
                 t.push(*q);
             }
         }
@@ -340,6 +340,7 @@ fn structure_zones(o: &[f64], h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> 
     }
     for e in &dy.events {
         // the swing the close broke: latest confirmed swing of that side at this price, known before the event
+        #[allow(clippy::float_cmp)] // e.level is a copy of a swing price
         if let Some(s) = sw.iter().rev().find(|s| s.high == e.up && s.price == e.level && s.confirm <= e.bar) {
             out.push(mk(s.bar, e.level, !e.up, Some(e.bar), "BOS"));
         }
@@ -389,11 +390,11 @@ fn candidates(ps: &[Pivot], high: bool, c: &[f64], a: &[f64], cfg: &Config) -> V
             }
             let mut t: Vec<usize> = vec![];
             for q in i..ps.len() {
-                if (ps[q].y - at(ps[q].x)).abs() <= cfg.touch_tol * a[ps[q].x] && t.last().map_or(true, |&l| ps[q].x - ps[l].x >= cfg.touch_gap) {
+                if (ps[q].y - at(ps[q].x)).abs() <= cfg.touch_tol * a[ps[q].x] && t.last().is_none_or(|&l| ps[q].x - ps[l].x >= cfg.touch_gap) {
                     t.push(q);
                 }
             }
-            let span = ps[*t.last().unwrap()].x - u.x;
+            let span = ps[*t.last().expect("the line passes through its first pivot")].x - u.x;
             let widest = t.windows(2).map(|w| ps[w[1]].x - ps[w[0]].x).max().unwrap_or(0);
             if t.len() >= 2 && span >= cfg.min_span && widest as f64 <= cfg.spread * span as f64 {
                 out.push(Cand { t });
@@ -500,7 +501,7 @@ fn lines(h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> Vec<Line> {
             }
             let m = median(&mut slopes);
             let b = median(&mut pts.iter().map(|(x, y)| y - m * x).collect::<Vec<_>>());
-            let (x0, x1) = (ps[k.t[0]].x, ps[*k.t.last().unwrap()].x);
+            let (x0, x1) = (ps[k.t[0]].x, ps[*k.t.last().expect("a candidate line has touches")].x);
             let broken = (x0..n).any(|x| {
                 let d = fc[x] - (b + m * x as f64);
                 if high { d > cfg.tol * fa[x] } else { d < -cfg.tol * fa[x] }
@@ -511,8 +512,9 @@ fn lines(h: &[f64], l: &[f64], c: &[f64], cfg: &Config) -> Vec<Line> {
             // near-duplicate: same value at the last bar, or at the later of the two starts
             let at = |q: &(f64, f64, usize), x: f64| q.1 + q.0 * x;
             if mb.iter().any(|q| {
-                let xs = q.2.max(x0) as f64;
-                (at(q, (n - 1) as f64) - (b + m * (n - 1) as f64)).abs() <= cfg.tol * fa[n - 1] || (at(q, xs) - (b + m * xs)).abs() <= cfg.tol * fa[xs as usize]
+                let later = q.2.max(x0);
+                let xs = later as f64;
+                (at(q, (n - 1) as f64) - (b + m * (n - 1) as f64)).abs() <= cfg.tol * fa[n - 1] || (at(q, xs) - (b + m * xs)).abs() <= cfg.tol * fa[later]
             }) {
                 continue;
             }
@@ -635,7 +637,7 @@ mod tests {
         let (h, l, c) = wave(200, 0.2, 1.0);
         let r = find_levels(&h, &l, &c, &Config::default()).unwrap();
         let s = r.lines.iter().find(|x| x.kind == -1).expect("support line");
-        assert!((s.slope - 0.2).abs() < 0.02, "{:?}", s);
+        assert!((s.slope - 0.2).abs() < 0.02, "{s:?}");
         assert!(r.lines.iter().any(|x| x.kind == 1 && (x.slope - 0.2).abs() < 0.02));
     }
 

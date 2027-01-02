@@ -42,7 +42,7 @@ fn spans(ids: &[i64]) -> Result<Vec<(usize, usize)>, String> {
 const MAX_ROUND: usize = 200;
 
 fn hl(h: &[f64], l: &[f64], s: (usize, usize)) -> (f64, f64) {
-    (h[s.0..=s.1].iter().cloned().fold(f64::NEG_INFINITY, f64::max), l[s.0..=s.1].iter().cloned().fold(f64::INFINITY, f64::min))
+    (h[s.0..=s.1].iter().copied().fold(f64::NEG_INFINITY, f64::max), l[s.0..=s.1].iter().copied().fold(f64::INFINITY, f64::min))
 }
 
 /// Previous-period high/low as levels over the whole of the next period.

@@ -72,7 +72,7 @@ pub fn react(lo: f64, hi: f64, support: bool, touches: &[usize], end: usize, bro
     let (core_lo, core_hi) = if support { (mp, mb) } else { (mb, mp) };
     let scan_end = if broken { end } else { n };
     let mut sweeps = vec![];
-    let mut last_tested = *touches.last().unwrap();
+    let mut last_tested = *touches.last().expect("a zone has touches");
     for x in touches[0]..scan_end {
         if l[x] <= hi && h[x] >= lo {
             last_tested = x;

@@ -13,6 +13,7 @@ impl Rng {
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         z ^ (z >> 31)
     }
+    #[allow(clippy::cast_possible_truncation)] // the result is below n, so it fits
     pub fn below(&mut self, n: usize) -> usize {
         (self.next_u64() % n as u64) as usize
     }
@@ -61,8 +62,8 @@ const GRID: usize = 400;
 
 /// Gaussian-kernel density of `prices`; returns (grid, density, indices of local maxima).
 fn density(prices: &[f64], bw: f64) -> (Vec<f64>, Vec<f64>, Vec<usize>) {
-    let lo = prices.iter().cloned().fold(f64::INFINITY, f64::min) - 3.0 * bw;
-    let hi = prices.iter().cloned().fold(f64::NEG_INFINITY, f64::max) + 3.0 * bw;
+    let lo = prices.iter().copied().fold(f64::INFINITY, f64::min) - 3.0 * bw;
+    let hi = prices.iter().copied().fold(f64::NEG_INFINITY, f64::max) + 3.0 * bw;
     let xs: Vec<f64> = (0..GRID).map(|i| lo + (hi - lo) * i as f64 / (GRID - 1) as f64).collect();
     let f: Vec<f64> = xs
         .iter()
@@ -76,7 +77,7 @@ fn strongest(prices: &[f64], bw: f64) -> f64 {
     if prices.len() < 2 {
         return 0.0;
     }
-    density(prices, bw).1.iter().cloned().fold(0.0, f64::max)
+    density(prices, bw).1.iter().copied().fold(0.0, f64::max)
 }
 
 #[derive(Clone, Debug)]

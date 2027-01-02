@@ -1,0 +1,5 @@
+# pinned so lint results do not change with a new Rust release; bump by hand
+[toolchain]
+channel = "1.96.0"
+profile = "minimal"
+components = ["clippy"]

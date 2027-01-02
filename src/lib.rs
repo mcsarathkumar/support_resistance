@@ -1,3 +1,6 @@
+// tests may cast and compare exactly; unwrap is allowed in clippy.toml
+#![cfg_attr(test, allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap, clippy::cast_sign_loss, clippy::float_cmp))]
+
 pub mod core;
 pub mod modes;
 pub mod patterns;
@@ -9,6 +12,8 @@ pub mod structure;
 pub mod traps;
 
 #[cfg(feature = "python")]
+// bar indices become i64: a slice is never longer than i64::MAX
+#[allow(clippy::cast_possible_wrap)]
 mod py {
     use super::core::{find_levels_ohlc as run, recommended_bars as rec, Config};
     use numpy::{IntoPyArray, PyReadonlyArray1};
@@ -64,7 +69,7 @@ mod py {
         if close.len()? < need {
             return Err(PyValueError::new_err(format!("{} candles supplied, at least {need} needed for reliable detection (see recommended_bars); pass min_bars=0 to override", close.len()?)));
         }
-        let cfg = Config { vol_null, follow, window, sweep_atr, structure, k, atr_n, tol, zone_width, max_age, max_dist, min_span, zone_touches, min_touches, max_levels, log, alpha, nsim, seed, lookback, touch_tol, touch_gap, max_slope, spread, ..Config::default() };
+        let cfg = Config { k, atr_n, tol, zone_width, max_age, min_span, max_dist, zone_touches, min_touches, max_levels, log, touch_tol, touch_gap, max_slope, spread, alpha, nsim, seed, lookback, follow, window, sweep_atr, structure, vol_null };
         let c = close.as_slice()?;
         let o: Vec<f64> = match &open {
             Some(v) => v.as_slice()?.to_vec(),
@@ -96,8 +101,8 @@ mod py {
         z.set_item("last_tested", r.zones.iter().map(|v| v.last_tested as u64).collect::<Vec<_>>().into_pyarray(py))?;
         z.set_item("reversal", r.zones.iter().map(|v| format!("{:?}", v.reversal)).collect::<Vec<_>>())?;
         z.set_item("reversal_bar", r.zones.iter().map(|v| v.reversal_bar.map_or(-1, |b| b as i64)).collect::<Vec<_>>().into_pyarray(py))?;
-        z.set_item("status", r.zones.iter().map(|v| v.status()).collect::<Vec<_>>())?;
-        z.set_item("class", r.zones.iter().map(|v| v.class()).collect::<Vec<_>>())?;
+        z.set_item("status", r.zones.iter().map(crate::core::Zone::status).collect::<Vec<_>>())?;
+        z.set_item("class", r.zones.iter().map(crate::core::Zone::class).collect::<Vec<_>>())?;
         z.set_item("id", r.zones.iter().map(|v| format!("{}:{}:{}:{:.4}", v.source, v.defends, v.first, v.lo)).collect::<Vec<_>>())?;
         z.set_item("timeframe", r.zones.iter().map(|_| timeframe.clone()).collect::<Vec<_>>())?;
         let sw: Vec<(u64, u64)> = r.zones.iter().enumerate().flat_map(|(i, v)| v.sweeps.iter().map(move |&b| (i as u64, b as u64))).collect();
@@ -174,7 +179,7 @@ mod py {
         out.set_item("label", s.iter().map(|v| format!("{:?}", v.label)).collect::<Vec<_>>())?;
         out.set_item("trend", s.iter().map(|v| format!("{:?}", v.trend)).collect::<Vec<_>>())?;
         let d = crate::structure::dynamics(high.as_slice()?, low.as_slice()?, close.as_slice()?, &cfg).map_err(PyValueError::new_err)?;
-        out.set_item("state", d.state.iter().map(|v| format!("{:?}", v)).collect::<Vec<_>>())?;
+        out.set_item("state", d.state.iter().map(|v| format!("{v:?}")).collect::<Vec<_>>())?;
         out.set_item("event_bar", d.events.iter().map(|e| e.bar as u64).collect::<Vec<_>>().into_pyarray(py))?;
         out.set_item("event_kind", d.events.iter().map(|e| format!("{:?}", e.kind)).collect::<Vec<_>>())?;
         out.set_item("event_up", d.events.iter().map(|e| e.up).collect::<Vec<_>>().into_pyarray(py))?;
@@ -201,7 +206,7 @@ mod py {
         lookback: usize,
         kind_alpha: f64,
     ) -> PyResult<Bound<'py, PyDict>> {
-        let cfg = crate::ranges::RangeCfg { kind_alpha, alpha, nsim, seed, lookback, ..Default::default() };
+        let cfg = crate::ranges::RangeCfg { alpha, kind_alpha, nsim, seed, lookback, ..Default::default() };
         let r = crate::ranges::find_ranges(high.as_slice()?, low.as_slice()?, close.as_slice()?, volume.as_slice()?, &cfg).map_err(PyValueError::new_err)?;
         let out = PyDict::new(py);
         let u = |f: fn(&crate::ranges::Range) -> u64| r.iter().map(f).collect::<Vec<_>>().into_pyarray(py);

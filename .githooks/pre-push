@@ -1,0 +1,5 @@
+#!/bin/sh
+# Enable once per clone: git config core.hooksPath .githooks
+set -e
+cargo clippy --all-targets --all-features --locked -- -D warnings
+CARGO_PROFILE_TEST_OPT_LEVEL=2 cargo test --lib --locked

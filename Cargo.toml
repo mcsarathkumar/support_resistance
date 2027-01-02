@@ -19,3 +19,28 @@ numpy = { version = "0.30", optional = true }
 # Fully stripped release builds fail to load on macOS ("mis-aligned LINKEDIT string pool"); keeping line tables avoids it.
 [profile.release]
 debug = 1
+
+# `cargo clippy --all-targets --all-features -- -D warnings`
+[lints.rust]
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+cloned_instead_of_copied = "warn"
+explicit_iter_loop = "warn"
+inconsistent_struct_constructor = "warn"
+manual_let_else = "warn"
+redundant_closure_for_method_calls = "warn"
+redundant_else = "warn"
+semicolon_if_nothing_returned = "warn"
+uninlined_format_args = "warn"
+# a panic reaches Python as PanicException, and wheels include 32-bit targets
+unwrap_used = "warn"
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+cast_sign_loss = "warn"
+float_cmp = "warn"
+# indexed loops over parallel OHLC slices and long slice argument lists are the house style
+needless_range_loop = "allow"
+too_many_arguments = "allow"
+type_complexity = "allow"

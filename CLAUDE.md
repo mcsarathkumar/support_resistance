@@ -10,6 +10,8 @@ Rust library (with a thin Python wrapper) that finds support/resistance zones, t
 CARGO_PROFILE_TEST_OPT_LEVEL=2 cargo test --lib          # all Rust tests; much faster than unoptimised
 cargo test --lib traps                                   # one module
 cargo test --lib traps::tests::rejects_bad_input         # one test
+cargo clippy --all-targets --all-features -- -D warnings  # lint (rules in Cargo.toml)
+git config core.hooksPath .githooks                       # once per clone: lint and test before each push
 
 # Python: needs a virtualenv with maturin, numpy, pandas, pytest
 maturin develop --release                                # rebuild after any Rust change, or pytest runs the old build

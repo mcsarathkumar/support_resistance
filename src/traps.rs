@@ -64,8 +64,8 @@ fn levels(h: &[f64], l: &[f64], c: &[f64], day: Option<&[i64]>, or_bars: usize, 
     for i in EXTREME..n {
         let w = i - EXTREME..i;
         // ties: the most recent bar
-        let top = w.clone().max_by(|&a, &b| h[a].total_cmp(&h[b])).unwrap();
-        let bottom = w.rev().min_by(|&a, &b| l[a].total_cmp(&l[b])).unwrap();
+        let top = w.clone().max_by(|&a, &b| h[a].total_cmp(&h[b])).expect("window is not empty");
+        let bottom = w.rev().min_by(|&a, &b| l[a].total_cmp(&l[b])).expect("window is not empty");
         for (x, y, high) in [(top, h[top], true), (bottom, l[bottom], false)] {
             if i - x >= EXTREME_AGE {
                 out.push(flat("Extreme20", high, x, y, i, i, None));

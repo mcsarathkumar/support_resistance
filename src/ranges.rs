@@ -98,7 +98,7 @@ pub(crate) struct Raw {
 fn edge_touches(vals: impl Iterator<Item = (usize, bool)>, gap: usize) -> usize {
     let (mut n, mut last) = (0, None::<usize>);
     for (i, hit) in vals {
-        if hit && last.map_or(true, |l| i - l >= gap) {
+        if hit && last.is_none_or(|l| i - l >= gap) {
             n += 1;
             last = Some(i);
         }
@@ -115,8 +115,8 @@ fn opens(h: &[f64], l: &[f64], c: &[f64], a: &[f64], t: usize, cfg: &RangeCfg) -
     if width > cfg.max_width || path == 0.0 || (c[t] - c[s]).abs() / path > cfg.er_max {
         return None;
     }
-    let top = h[s..=t].iter().cloned().fold(f64::MIN, f64::max);
-    let bot = l[s..=t].iter().cloned().fold(f64::MAX, f64::min);
+    let top = h[s..=t].iter().copied().fold(f64::MIN, f64::max);
+    let bot = l[s..=t].iter().copied().fold(f64::MAX, f64::min);
     let tol = cfg.edge_tol * a[t];
     let up = edge_touches((s..=t).map(|i| (i, h[i] >= top - tol)), cfg.touch_gap);
     let dn = edge_touches((s..=t).map(|i| (i, l[i] <= bot + tol)), cfg.touch_gap);
@@ -133,8 +133,8 @@ pub(crate) fn detect(h: &[f64], l: &[f64], c: &[f64], cfg: &RangeCfg) -> Vec<Raw
             continue;
         };
         let s = t + 1 - cfg.min_len;
-        let hi0 = h[s..=t].iter().cloned().fold(f64::MIN, f64::max);
-        let lo0 = l[s..=t].iter().cloned().fold(f64::MAX, f64::min);
+        let hi0 = h[s..=t].iter().copied().fold(f64::MIN, f64::max);
+        let lo0 = l[s..=t].iter().copied().fold(f64::MAX, f64::min);
         let (mut lo, mut hi, mut run, mut dir) = (lo0, hi0, 0usize, 0i8);
         let (mut closed, mut tight) = (None, width_atr);
         for u in t + 1..n {
@@ -306,7 +306,7 @@ mod tests {
     #[test]
     fn spring_inside_the_box_is_a_sweep_before_an_upside_break() {
         let (mut h, mut l, c, v) = series(80, 90, false, 3);
-        let low = l[110..140].iter().cloned().fold(f64::MAX, f64::min);
+        let low = l[110..140].iter().copied().fold(f64::MAX, f64::min);
         l[140] = low - 4.0; // wick far below everything so far, close unchanged
         h[120] = h[120].min(h[119]); // keep the high side quiet
         let r = find_ranges(&h, &l, &c, &v, &RangeCfg::default()).unwrap();

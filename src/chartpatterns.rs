@@ -101,7 +101,7 @@ fn peaks(s: &[Swing], atr: f64, want: usize) -> Option<(ChartPattern, Trigger, f
     let flat = |i: usize| Trigger { x: w[i].bar, y: w[i].price, m: 0.0 };
     let spread = |ix: &[usize]| {
         let p: Vec<f64> = ix.iter().map(|&i| v[i]).collect();
-        p.iter().cloned().fold(f64::MIN, f64::max) - p.iter().cloned().fold(f64::MAX, f64::min)
+        p.iter().copied().fold(f64::MIN, f64::max) - p.iter().copied().fold(f64::MAX, f64::min)
     };
     let name = |top, bottom| if last.high { top } else { bottom };
     if want == 5 {
@@ -159,7 +159,7 @@ fn channel(s: &[Swing], c: &[f64], atr: f64, known: usize) -> Option<Shape> {
         (-1, -1, true) => FallingWedge,
         _ => return None,
     };
-    let last_of = |high: bool| if high { hs.last().unwrap().1 } else { ls.last().unwrap().1 };
+    let last_of = |high: bool| if high { hs.last().expect("a shape has swing highs").1 } else { ls.last().expect("a shape has swing lows").1 };
     let long = Side { up: true, line: up, stop: last_of(false), height: w0 };
     let short = Side { up: false, line: lo, stop: last_of(true), height: w0 };
     let sides = match pattern {
