@@ -222,3 +222,14 @@ AMD vs shuffled bars (50 Nifty stocks, 6 non-overlapping 375-bar 5m windows each
 - No other pattern / entry does. Bear flags and pennants, the mirror images, do not, so this may be long-side momentum rather than the shape.
 - Gross R of the winners is 0.01 to 0.07. Median stop distance is 0.4-0.5% of price, so an assumed 0.05% round-trip cost (about 0.1 R) removes all of it.
 - 64 combinations were tried; one or two passes are expected by luck. Thresholds were not tuned.
+
+## Round 14: failed breaks and compression bars (scratch `study14.py`, `flip.py`)
+
+`find_traps` on 3m and 5m bars of Nifty 50 and its constituents, 2022-2026, 15-minute opening range. Entry at the close of the signal bar, 2R target, stop wins a tie, out at the session close. Control as in round 13 (same symbol, half, time of day, direction, stop / target in ATRs); 60 random entries per trade, 5 for the very frequent sources. 68 cells (source x event x timeframe), Holm-corrected bootstrap over symbols, then again over dates because the stocks move together.
+- **No cell passes both bootstraps, and none covers an assumed 5 bp round trip.** Best gross result: failed previous-day high on 5m, 4.7 bp per trade.
+- Two cells pass the symbol bootstrap only: failed previous-day high on 5m (edge +0.041 R) and opening-range high break on 3m (+0.021 R). Corrected over dates their p is 0.10 and 1.0.
+- Turtle Soup, swing (2B), inside, NR4 and NR7 rows, breaks and failures alike, are 0.02 to 0.06 R *worse* than random (corrected p < 0.01). Gross results are -0.1 to -0.6 bp.
+- Direction flip (same bars and stop size, opposite side): for 20-bar and swing failures both directions lose, so most of that gap is the stop-wins-a-tie rule on volatile bars. For inside / NR bars 0.02 to 0.05 R of direction remains, against the signal, about half a basis point. Short-term reversal would explain it; not tested.
+- Failed highs (shorts) do better than failed lows (longs) at previous-day and opening-range levels: looks like a general short-side drift within the session, not the pattern.
+- Busted chart patterns: no gain over random. Busted rising wedges on 3m are clearly worse (-0.12 R).
+- Not tested: daily bars, other targets or windows, volume or trend filters. Constants were not tuned.
