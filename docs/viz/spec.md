@@ -56,6 +56,7 @@ lv = sr.find_levels(high[:t], low[:t], close[:t])
 md = sr.find_modes(high[:t], low[:t], close[:t], 2.0, 0.5, 500, 100, t)
 st = sr.find_structure(high[:t], low[:t], close[:t])
 cp = sr.find_chart_patterns(high[:t], low[:t], close[:t])  # draw points / trigger as `lines`, break / retest as `markers`
+tr = sr.find_traps(high[:t], low[:t], close[:t])  # level / stop / target as `lines`, bar as `markers`; day=int64 session ids for intraday
 pt = sr.find_patterns(open[:t], high[:t], low[:t], close[:t])   # day=int64 session ids for intraday
 
 candles = [{"time": dates[b], "position": "belowBar" if up else "aboveBar", "shape": "circle", "color": "#0277bd" if up else "#ad1457", "text": name}

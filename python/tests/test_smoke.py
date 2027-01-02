@@ -84,3 +84,13 @@ def test_chart_patterns():
     i = r["pattern"].index("DoubleTop")
     assert r["up"][i] == -1 and r["break"][i] >= r["known"][i]
     assert r["target"][i] < close[r["break"][i]] < r["stop"][i]
+
+
+def test_traps():
+    h, l, c = np.full(30, 101.0), np.full(30, 99.0), np.full(30, 100.0)
+    h[25], h[29] = 105, 106                    # a 20-bar high, four bars later a poke above it that closes back
+    r = sr.find_traps(h, l, c)
+    i = [k for k, s in enumerate(r["source"]) if s == "Extreme20" and r["bar"][k] == 29][0]
+    assert (r["event"][i], r["bullish"][i], r["level"][i], r["stop"][i], r["target"][i]) == ("Fail", False, 105, 106, 88)
+    day = (np.arange(30) // 15).astype("int64")
+    assert "PDH" in sr.find_traps(h, l, c, day=day, or_bars=3)["source"]

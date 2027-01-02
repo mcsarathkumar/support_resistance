@@ -37,6 +37,7 @@ Definitions: inside = lower high and higher low than the previous bar; NR4/NR7 =
 6. Entry = close of the row's bar. Target = 2R. Skip rows with zero risk.
 7. If one bar fails on both sides of the same source, drop both: the order inside the bar is unknown.
 8. With `day`: break and failure stay in one session; inside/NR bars, their lookback and trigger do too. Older swing and 20-bar levels may carry over.
+9. If one bar gives the same row for several levels of a source, keep the most recent level.
 
 Output row, final at its own bar and never revised: `bar, source, event (Break/Fail), bullish, break_bar, level, stop, target`.
 

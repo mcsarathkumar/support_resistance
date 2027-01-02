@@ -6,6 +6,7 @@ pub mod ranges;
 pub mod reaction;
 pub mod session;
 pub mod structure;
+pub mod traps;
 
 #[cfg(feature = "python")]
 mod py {
@@ -308,11 +309,34 @@ mod py {
         Ok(out)
     }
 
+    /// find_traps(high, low, close, day=None, or_bars=3) -> dict of per-row lists: bar, source, event, bullish, break_bar, level,
+    /// stop, target. event "Fail": price passed a level and closed back within 3 bars, trade against the break. event "Break":
+    /// an inside / NR bar or the opening range was closed through, trade with it. Entry is the close of `bar`, target is 2R.
+    /// source: Extreme20 (Turtle Soup) / Swing (2B) / Inside / NR4 / NR7 / Inside+NR4 / Inside+NR7 / a chart pattern's name, and
+    /// with day (int64 session id per bar, intraday only) PDH / PDL / ORH / ORL; or_bars is the opening range length.
+    #[pyfunction]
+    #[pyo3(signature = (high, low, close, day=None, or_bars=3))]
+    fn find_traps<'py>(py: Python<'py>, high: PyReadonlyArray1<'py, f64>, low: PyReadonlyArray1<'py, f64>, close: PyReadonlyArray1<'py, f64>, day: Option<PyReadonlyArray1<'py, i64>>, or_bars: usize) -> PyResult<Bound<'py, PyDict>> {
+        let d = day.as_ref().map(|v| v.as_slice()).transpose()?;
+        let r = crate::traps::find_traps(high.as_slice()?, low.as_slice()?, close.as_slice()?, d, or_bars).map_err(PyValueError::new_err)?;
+        let out = PyDict::new(py);
+        out.set_item("bar", r.iter().map(|x| x.bar).collect::<Vec<_>>())?;
+        out.set_item("source", r.iter().map(|x| x.source.as_str()).collect::<Vec<_>>())?;
+        out.set_item("event", r.iter().map(|x| format!("{:?}", x.event)).collect::<Vec<_>>())?;
+        out.set_item("bullish", r.iter().map(|x| x.up).collect::<Vec<_>>())?;
+        out.set_item("break_bar", r.iter().map(|x| x.brk).collect::<Vec<_>>())?;
+        out.set_item("level", r.iter().map(|x| x.level).collect::<Vec<_>>())?;
+        out.set_item("stop", r.iter().map(|x| x.stop).collect::<Vec<_>>())?;
+        out.set_item("target", r.iter().map(|x| x.target).collect::<Vec<_>>())?;
+        Ok(out)
+    }
+
     #[pymodule]
     fn support_resistance(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_function(wrap_pyfunction!(find_levels, m)?)?;
         m.add_function(wrap_pyfunction!(find_patterns, m)?)?;
         m.add_function(wrap_pyfunction!(find_chart_patterns, m)?)?;
+        m.add_function(wrap_pyfunction!(find_traps, m)?)?;
         m.add_function(wrap_pyfunction!(find_modes, m)?)?;
         m.add_function(wrap_pyfunction!(find_ranges, m)?)?;
         m.add_function(wrap_pyfunction!(find_reference_levels, m)?)?;
