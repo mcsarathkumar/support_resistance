@@ -31,4 +31,19 @@ Every S/R object has one of three geometries, and always has thickness (a zone, 
 
 ## D. Out of scope (kept out on purpose)
 - **Dynamic levels**: moving averages, VWAP, Bollinger/Keltner, Donchian. Not pure price geometry; users compute these with existing libraries.
-- **Smart-money constructs**: order blocks, fair-value gaps. Definable from candles but deferred.
+- **Smart-money constructs**: order blocks, fair-value gaps. Definable from candles but deferred (section E).
+
+## E. Price action patterns: catalogue and status
+Authors rename and invent patterns, so this is the main named families, not a closed list. Most missing names were recalled from memory: source each rule before coding it. Bulkowski's full index of 75 chart patterns was not retrieved.
+
+| Family | Built | Not built |
+|---|---|---|
+| Candlesticks | 10 reversals (`patterns.rs`) | 52 of TA-Lib's 61 functions (doji types, harami, three soldiers, ...); needs more than one hit per bar |
+| Classical shapes | 16 (`chartpatterns.rs`) | broadening, diamond, channel, cup and handle, rounding, pipe / horn, bump-and-run, three rising valleys / falling peaks |
+| Failed breaks | Turtle Soup, failed swing break (2B), failed opening-range / previous-day break, busted chart patterns (`traps.rs`) | failed zone break (zones are chosen relative to the last close, so history would look ahead) |
+| Compression | NR4, NR7, inside bar, early hikkake (`traps.rs`) | wide-range bar, double inside, inside-outside-inside |
+| Brooks style | none | High 2 / Low 2, three pushes, final flag, micro channel, climax |
+| Smart money | BOS, CHoCH, sweeps, AMD | fair value gap, order block, breaker, mitigation, equal highs / lows |
+| Harmonic | none | AB=CD, Gartley, Bat, Butterfly, Crab, Shark, Cypher, 5-0, three drives, Wolfe (published ratios conflict) |
+| Session and gap | levels (`session.rs`), opening-range break (`traps.rs`) | gap-and-go, gap fill, day types |
+| Volume | money flow in ranges | climax, no demand / supply (the Nifty index has no volume) |
